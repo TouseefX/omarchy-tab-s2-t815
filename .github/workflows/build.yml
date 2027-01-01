@@ -23,7 +23,7 @@ jobs:
   build-kernel:
     name: Build arm64 kernel
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 67
     outputs:
       kernel-release: ${{ steps.build.outputs.release }}
       has-dtb: ${{ steps.collect.outputs.has-dtb }}
