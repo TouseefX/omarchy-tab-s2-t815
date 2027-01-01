@@ -1,8 +1,8 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From e6a96e891a37b75d211f59d1191779aa74bd3309 Mon Sep 17 00:00:00 2001
 From: elkir0 <elkir0@users.noreply.github.com>
 Date: Sat, 31 Oct 2026 12:00:00 +0000
-Subject: [PATCH 15/16] ASoC: samsung: gts210_wm1814: add the baseband link to
- the modem
+Subject: [PATCH 15/16] ASoC: samsung: gts210_wm1814: add the baseband link to the
+ modem
 
 Call audio on the SM-T815 runs between the Shannon modem (CP) and codec
 AIF2 without going through the AP.  Add it as a codec-to-codec link, as
@@ -28,21 +28,22 @@ No device tree change: the link reuses the samsung,audio-codec node.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- sound/soc/samsung/gts210_wm1814.c | 429 +++++++++++++++++++++++++++++--
- 1 file changed, 414 insertions(+), 15 deletions(-)
+ sound/soc/samsung/gts210_wm1814.c | 430 ++++++++++++++++++++++++++++--
+ 1 file changed, 414 insertions(+), 16 deletions(-)
 
 diff --git a/sound/soc/samsung/gts210_wm1814.c b/sound/soc/samsung/gts210_wm1814.c
-index a02027db5..d033ff236 100644
+index 9824ce8..96b7d6f 100644
 --- a/sound/soc/samsung/gts210_wm1814.c
 +++ b/sound/soc/samsung/gts210_wm1814.c
-@@ -9,13 +9,24 @@
+@@ -9,14 +9,24 @@
   * (card "Pacific WM1814 Sound", built for this board with
   * CONFIG_MFD_VEGAS=y and CONFIG_MFD_FLORIDA unset) and modelled on the
   * mainline tm2_wm5110.c.  Line references below are to that downstream
 - * file.  Only the primary playback/capture link (codec AIF1) and the
-- * speaker, headphone and main microphone paths are implemented; the
-- * modem (AIF2), Bluetooth SCO (AIF3), EAX/secondary links, sub/headset
-- * microphones, earpiece, HDMI and jack detection are left out.
+- * speaker, headphone and main microphone paths are implemented; AIF2,
+- * Bluetooth SCO (AIF3), EAX/secondary links, sub/headset microphones,
+- * earpiece, HDMI and jack detection are left out (SM-T815 is Wi-Fi-only
+- * with no cellular baseband).
 + * file.  Implemented: the primary playback/capture link (codec AIF1), the
 + * speaker, headphone and main microphone paths, and the "baseband" link
 + * that carries call audio between the Shannon modem (CP) and codec AIF2
@@ -64,7 +65,7 @@ index a02027db5..d033ff236 100644
  #include <linux/module.h>
  #include <linux/of.h>
  #include <linux/platform_device.h>
-@@ -39,16 +50,37 @@
+@@ -40,16 +50,37 @@
   */
  #define GTS28_SYSCLK_RATE	49152000U
  
@@ -103,13 +104,13 @@ index a02027db5..d033ff236 100644
  
  	return snd_soc_rtd_to_codec(rtd, 0)->component;
  }
-@@ -106,9 +138,79 @@ static int gts210_start_sysclk(struct snd_soc_card *card,
+@@ -107,9 +138,79 @@ err_mclk:
  }
  
  /*
 - * pacific_stop_sysclk(), pacific_arizona.c:1803-1827.  Downstream also
-- * stops FLL2 (:1814-1818); FLL2 only clocks the modem link (AIF2),
-- * which this driver does not implement, so it is never started.
+- * references FLL2 (:1814-1818) for unused secondary DAI links; this Wi-Fi-only
+- * driver only uses AIF1/FLL1, so FLL2 is never started.
 + * FLL2 for the baseband link (pacific_aif2_hw_params(),
 + * pacific_arizona.c:1129-1147, with "AIF2 Mode" = Slave as in every stock
 + * call path): reference MCLK1 24 MHz, synchronised to the AIF2 BCLK that
@@ -186,7 +187,7 @@ index a02027db5..d033ff236 100644
   */
  static int gts210_stop_sysclk(struct snd_soc_card *card,
  			     struct snd_soc_component *component)
-@@ -122,6 +224,15 @@ static int gts210_stop_sysclk(struct snd_soc_card *card,
+@@ -123,6 +224,15 @@ static int gts210_stop_sysclk(struct snd_soc_card *card,
  		return ret;
  	}
  
@@ -202,7 +203,7 @@ index a02027db5..d033ff236 100644
  	if (priv->mclk_enabled) {
  		clk_disable_unprepare(priv->mclk);
  		priv->mclk_enabled = false;
-@@ -197,15 +308,229 @@ static const struct snd_soc_ops gts210_aif1_ops = {
+@@ -198,15 +308,229 @@ static const struct snd_soc_ops gts210_aif1_ops = {
  	.hw_params = gts210_aif1_hw_params,
  };
  
@@ -434,7 +435,7 @@ index a02027db5..d033ff236 100644
  	/* AIF1 is clocked from SYSCLK (pacific_arizona.c:903-906) */
  	ret = snd_soc_dai_set_sysclk(aif1_dai, ARIZONA_CLK_SYSCLK, 0, 0);
  	if (ret < 0) {
-@@ -224,6 +549,37 @@ static int gts210_late_probe(struct snd_soc_card *card)
+@@ -225,6 +549,37 @@ static int gts210_late_probe(struct snd_soc_card *card)
  		return ret;
  	}
  
@@ -472,7 +473,7 @@ index a02027db5..d033ff236 100644
  	return 0;
  }
  
-@@ -232,6 +588,10 @@ static const struct snd_kcontrol_new gts210_controls[] = {
+@@ -233,6 +588,10 @@ static const struct snd_kcontrol_new gts210_controls[] = {
  	SOC_DAPM_PIN_SWITCH("HP"),
  	SOC_DAPM_PIN_SWITCH("SPK"),
  	SOC_DAPM_PIN_SWITCH("Main Mic"),
@@ -483,7 +484,7 @@ index a02027db5..d033ff236 100644
  };
  
  /* wm1814_dapm_widgets[], pacific_arizona.c:737-738, 743 */
-@@ -268,8 +628,16 @@ SND_SOC_DAILINK_DEFS(aif1,
+@@ -269,8 +628,16 @@ SND_SOC_DAILINK_DEFS(aif1,
  	DAILINK_COMP_ARRAY(COMP_CODEC(NULL, "wm8998-aif1")),
  	DAILINK_COMP_ARRAY(COMP_EMPTY()));
  
@@ -501,7 +502,7 @@ index a02027db5..d033ff236 100644
  		.name		= "playback-pri",
  		.stream_name	= "playback-pri",
  		.ops		= &gts210_aif1_ops,
-@@ -277,6 +645,23 @@ static struct snd_soc_dai_link gts210_dai_links[] = {
+@@ -278,6 +645,23 @@ static struct snd_soc_dai_link gts210_dai_links[] = {
  				  SND_SOC_DAIFMT_CBP_CFP,
  		SND_SOC_DAILINK_REG(aif1),
  	},
@@ -525,7 +526,7 @@ index a02027db5..d033ff236 100644
  };
  
  static struct snd_soc_card gts210_card = {
-@@ -299,7 +684,8 @@ static int gts210_probe(struct platform_device *pdev)
+@@ -300,7 +684,8 @@ static int gts210_probe(struct platform_device *pdev)
  {
  	struct device *dev = &pdev->dev;
  	struct snd_soc_card *card = &gts210_card;
@@ -535,7 +536,7 @@ index a02027db5..d033ff236 100644
  	struct device_node *cpu_np, *codec_np;
  	struct gts210_machine_priv *priv;
  	int ret;
-@@ -337,14 +723,27 @@ static int gts210_probe(struct platform_device *pdev)
+@@ -338,14 +723,27 @@ static int gts210_probe(struct platform_device *pdev)
  		goto put_cpu;
  	}
  
@@ -566,3 +567,6 @@ index a02027db5..d033ff236 100644
  	of_node_put(codec_np);
  put_cpu:
  	of_node_put(cpu_np);
+-- 
+2.47.3
+

@@ -1,7 +1,7 @@
-From 92060bb7048d40e43639c07507cae55e627a17ac Mon Sep 17 00:00:00 2001
+From 7fad4478180f2f78711a45d3eef4966fa62aafb6 Mon Sep 17 00:00:00 2001
 From: elkir0 <elkir0@users.noreply.github.com>
 Date: Sat, 28 Nov 2026 12:00:00 +0000
-Subject: [PATCH] ASoC: samsung: gts210_wm1814: detect the headphones and the
+Subject: [PATCH 18/21] ASoC: samsung: gts210_wm1814: detect the headphones and the
  headset
 
 The machine driver never gave the WM1814 a jack, so arizona-jack stayed
@@ -17,11 +17,11 @@ On the SM-T815, 2026-11-28: the card registers with both controls off
 when nothing is plugged, and an input device "wm1814 Headset". A plug was
 not tried yet.
 ---
- sound/soc/samsung/gts210_wm1814.c | 71 ++++++++++++++++++++++++++++++--
+ sound/soc/samsung/gts210_wm1814.c | 71 +++++++++++++++++++++++++++++--
  1 file changed, 68 insertions(+), 3 deletions(-)
 
 diff --git a/sound/soc/samsung/gts210_wm1814.c b/sound/soc/samsung/gts210_wm1814.c
-index d033ff236..d640c30ce 100644
+index 96b7d6f..5a9f5ff 100644
 --- a/sound/soc/samsung/gts210_wm1814.c
 +++ b/sound/soc/samsung/gts210_wm1814.c
 @@ -12,9 +12,10 @@
@@ -47,7 +47,7 @@ index d033ff236..d640c30ce 100644
  #include <sound/soc.h>
  
 @@ -68,12 +70,29 @@ enum {
- 	GTS210_LINK_MODEM,
+ 	GTS28_LINK_MODEM,
  };
  
 +/*
@@ -160,5 +160,5 @@ index d033ff236..d640c30ce 100644
  
  /*
 -- 
-2.52.0
+2.47.3
 
