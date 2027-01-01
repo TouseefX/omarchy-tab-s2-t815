@@ -154,7 +154,7 @@ jobs:
             O="$GITHUB_WORKSPACE/out/t815-arm64" \
             INSTALL_MOD_PATH="$GITHUB_WORKSPACE/out/t815-arm64/mod-install" \
             modules_install
-          tar -C out/t815-arm64/mod-install -cJf out/t815-arm64/modules.tar.xz .
+          tar -C "$GITHUB_WORKSPACE/out/t815-arm64/mod-install" -cJf "$GITHUB_WORKSPACE/out/t815-arm64/modules.tar.xz" .
 
       - name: Collect artifacts
         id: collect
