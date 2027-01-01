@@ -78,23 +78,12 @@ jobs:
             echo "No 32-bit bringup patches found (kernel/patches/t815-bringup/)"
           fi
 
-      - name: Apply 32-bit charger patches (SM5703 charger, MUIC, USB OTG)
-        run: |
-          cd src/linux-6.12
-          # The charger series (5 patches) adds the SM5703 charger driver,
-          # MUIC interrupt configuration, and USB gadget fixes. The arm64
-          # OTG patch (0014) modifies sm5703_charger.c created here.
-          if ls "$GITHUB_WORKSPACE"/kernel/patches/t815-charger/*.patch >/dev/null 2>&1; then
-            git am "$GITHUB_WORKSPACE"/kernel/patches/t815-charger/*.patch
-            echo "Applied $(git log --oneline v${{ env.LINUX_VERSION }}..HEAD | wc -l) total patches (bringup + charger)"
-          else
-            echo "No charger patches found"
-          fi
-
       - name: Apply 32-bit G3D ABB patch (body bias driver)
         run: |
           cd src/linux-6.12
-          # Creates exynos5433-g3d-abb.c, needed by arm64 patch 0019.
+          # Creates exynos5433-g3d-abb.c and modifies the DTS GPU section.
+          # Must be applied on the clean bringup base (before charger/cpufreq
+          # which modify earlier DTS sections and would shift line numbers).
           if ls "$GITHUB_WORKSPACE"/kernel/patches/t815-g3d-abb/*.patch >/dev/null 2>&1; then
             git am "$GITHUB_WORKSPACE"/kernel/patches/t815-g3d-abb/*.patch
             echo "Applied $(git log --oneline v${{ env.LINUX_VERSION }}..HEAD | wc -l) total patches (+ g3d-abb)"
@@ -102,10 +91,25 @@ jobs:
             echo "No g3d-abb patches found"
           fi
 
+      - name: Apply 32-bit turbo patches (A57 body bias, GPU PLL)
+        run: |
+          cd src/linux-6.12
+          # Creates exynos5433-atlas-asv.c. Depends on g3d-abb (turbo 0004
+          # expects CONFIG_EXYNOS5433_G3D_ABB in defconfig, turbo 0008
+          # modifies g3d-abb.c). Modifies GPU/cpufreq dtsi files, not main DTS.
+          if ls "$GITHUB_WORKSPACE"/kernel/patches/t815-turbo/*.patch >/dev/null 2>&1; then
+            git am "$GITHUB_WORKSPACE"/kernel/patches/t815-turbo/*.patch
+            echo "Applied $(git log --oneline v${{ env.LINUX_VERSION }}..HEAD | wc -l) total patches (+ turbo)"
+          else
+            echo "No turbo patches found"
+          fi
+
       - name: Apply 32-bit cpufreq patches (frequency scaling DTS)
         run: |
           cd src/linux-6.12
-          # Creates exynos5433-gts210ltexx-cpufreq.dtsi, needed by arm64 0019.
+          # Creates exynos5433-gts210ltexx-cpufreq.dtsi. Modifies main DTS
+          # at the thermal section (line ~828), before g3d-abb's GPU section
+          # (line ~862), so context is unaffected by g3d-abb.
           if ls "$GITHUB_WORKSPACE"/kernel/patches/t815-cpufreq/*.patch >/dev/null 2>&1; then
             git am "$GITHUB_WORKSPACE"/kernel/patches/t815-cpufreq/*.patch
             echo "Applied $(git log --oneline v${{ env.LINUX_VERSION }}..HEAD | wc -l) total patches (+ cpufreq)"
@@ -113,16 +117,19 @@ jobs:
             echo "No cpufreq patches found"
           fi
 
-      - name: Apply 32-bit turbo patches (A57 body bias, GPU PLL)
+      - name: Apply 32-bit charger patches (SM5703 charger, MUIC, USB OTG)
         run: |
           cd src/linux-6.12
-          # Creates exynos5433-atlas-asv.c, needed by arm64 patch 0019.
-          # Must come after g3d-abb (turbo 0008 modifies g3d-abb.c).
-          if ls "$GITHUB_WORKSPACE"/kernel/patches/t815-turbo/*.patch >/dev/null 2>&1; then
-            git am "$GITHUB_WORKSPACE"/kernel/patches/t815-turbo/*.patch
-            echo "Applied $(git log --oneline v${{ env.LINUX_VERSION }}..HEAD | wc -l) total patches (+ turbo)"
+          # The charger series (5 patches) adds the SM5703 charger driver,
+          # MUIC interrupt configuration, and USB gadget fixes. Modifies main
+          # DTS at the MUIC section (line ~768), before cpufreq/g3d-abb, so
+          # context is unaffected by them. The arm64 OTG patch (0014) modifies
+          # sm5703_charger.c created here.
+          if ls "$GITHUB_WORKSPACE"/kernel/patches/t815-charger/*.patch >/dev/null 2>&1; then
+            git am "$GITHUB_WORKSPACE"/kernel/patches/t815-charger/*.patch
+            echo "Applied $(git log --oneline v${{ env.LINUX_VERSION }}..HEAD | wc -l) total patches (+ charger)"
           else
-            echo "No turbo patches found"
+            echo "No charger patches found"
           fi
 
       - name: Apply 32-bit modem patches (brings in modem_v1 source code)

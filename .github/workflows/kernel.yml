@@ -58,25 +58,26 @@ jobs:
             git am "$GITHUB_WORKSPACE"/kernel/patches/t815-bringup/*.patch
             echo "Applied 32-bit bringup patches"
           fi
-          # Apply 32-bit charger patches (SM5703 charger, MUIC, USB OTG)
-          if ls "$GITHUB_WORKSPACE"/kernel/patches/t815-charger/*.patch >/dev/null 2>&1; then
-            git am "$GITHUB_WORKSPACE"/kernel/patches/t815-charger/*.patch
-            echo "Applied charger patches"
-          fi
           # Apply 32-bit G3D ABB patch (body bias driver, needed by arm64 0019)
           if ls "$GITHUB_WORKSPACE"/kernel/patches/t815-g3d-abb/*.patch >/dev/null 2>&1; then
             git am "$GITHUB_WORKSPACE"/kernel/patches/t815-g3d-abb/*.patch
             echo "Applied g3d-abb patches"
+          fi
+          # Apply 32-bit turbo patches (A57 body bias, GPU PLL, needed by arm64 0019)
+          # Depends on g3d-abb (turbo 0004 expects G3D_ABB, turbo 0008 modifies g3d-abb.c)
+          if ls "$GITHUB_WORKSPACE"/kernel/patches/t815-turbo/*.patch >/dev/null 2>&1; then
+            git am "$GITHUB_WORKSPACE"/kernel/patches/t815-turbo/*.patch
+            echo "Applied turbo patches"
           fi
           # Apply 32-bit cpufreq patches (frequency scaling DTS, needed by arm64 0019)
           if ls "$GITHUB_WORKSPACE"/kernel/patches/t815-cpufreq/*.patch >/dev/null 2>&1; then
             git am "$GITHUB_WORKSPACE"/kernel/patches/t815-cpufreq/*.patch
             echo "Applied cpufreq patches"
           fi
-          # Apply 32-bit turbo patches (A57 body bias, GPU PLL, needed by arm64 0019)
-          if ls "$GITHUB_WORKSPACE"/kernel/patches/t815-turbo/*.patch >/dev/null 2>&1; then
-            git am "$GITHUB_WORKSPACE"/kernel/patches/t815-turbo/*.patch
-            echo "Applied turbo patches"
+          # Apply 32-bit charger patches (SM5703 charger, MUIC, USB OTG)
+          if ls "$GITHUB_WORKSPACE"/kernel/patches/t815-charger/*.patch >/dev/null 2>&1; then
+            git am "$GITHUB_WORKSPACE"/kernel/patches/t815-charger/*.patch
+            echo "Applied charger patches"
           fi
           # Apply 32-bit modem patches (brings in modem_v1 source code)
           if ls "$GITHUB_WORKSPACE"/kernel/patches/t815-modem/*.patch >/dev/null 2>&1; then
