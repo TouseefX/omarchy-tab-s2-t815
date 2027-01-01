@@ -6,7 +6,7 @@ Subject: [PATCH] arm64: dts: exynos: gts210ltexx: combine T810 panel/battery
 
 The Galaxy Tab S2 9.7 LTE (SM-T815 / SM-T815N0, gts210ltexx) pairs the
 9.7-inch ANA38401 2048x1536 landscape panel and 5870 mAh battery/charger
-from SM-T810 (gts210ltexx) with the Shannon LTE modem (modem_v1 over
+from SM-T815 (gts210ltexx) with the Shannon LTE modem (modem_v1 over
 MIPI-LLI/SPI4), Dyna Image CS5032 RGB/proximity sensor at 0x60 (NOT
 CS5032), and WM1814 AIF2 baseband voice routing from SM-T715
 (gts28ltexx).
@@ -33,9 +33,9 @@ index 000000000..111111111
 + * Combined hardware delta over exynos5433-gts210ltexx.dts base tree:
 + *   - Display: ana38401_qxga 2048x1536 landscape, 197x147 mm, 896 MHz DSI,
 + *     MIC on, h-porch <1 1 1>, v-porch <15 1 1>, gpf1-5 / gpb0-4 / gpf1-3
-+ *     / gpf1-6 / gpf1-7 (from SM-T810 T810XXS2DTK2 DTB).
++ *     / gpf1-6 / gpf1-7 (from SM-T815 T810XXS2DTK2 DTB).
 + *   - Battery: 5870 mAh cell, 4350 mV (0x10fe) float voltage, 48-pt NTC
-+ *     thermistor table on ADC ch 2 (from SM-T810 T810XXS2DTK2 DTB).
++ *     thermistor table on ADC ch 2 (from SM-T815 T810XXS2DTK2 DTB).
 + *   - ALS/Prox: capella,cs5032 @ 0x60 (from SM-T715 patch 0017; NOT cs5032).
 + *   - Audio: gts210_wm1814 with AIF2 baseband voice DAI (from SM-T715 0018).
 + *   - Modem: Shannon LTE modem_v1 over MIPI-LLI/SPI4 (from SM-T715 0009);

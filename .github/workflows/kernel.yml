@@ -53,37 +53,31 @@ jobs:
           git clean -fd
           git checkout v6.12.114 -- . 2>/dev/null || true
           git switch -C t815-arm64 v6.12.114
-          # Apply 32-bit bringup patches first (creates the board DTS)
-          if ls "$GITHUB_WORKSPACE"/kernel/patches/t815-bringup/*.patch >/dev/null 2>&1; then
-            git am "$GITHUB_WORKSPACE"/kernel/patches/t815-bringup/*.patch
-            echo "Applied 32-bit bringup patches"
-          fi
-          # Apply 32-bit G3D ABB patch (body bias driver, needed by arm64 0019)
-          if ls "$GITHUB_WORKSPACE"/kernel/patches/t815-g3d-abb/*.patch >/dev/null 2>&1; then
-            git am "$GITHUB_WORKSPACE"/kernel/patches/t815-g3d-abb/*.patch
-            echo "Applied g3d-abb patches"
-          fi
-          # Apply 32-bit turbo patches (A57 body bias, GPU PLL, needed by arm64 0019)
-          # Depends on g3d-abb (turbo 0004 expects G3D_ABB, turbo 0008 modifies g3d-abb.c)
-          if ls "$GITHUB_WORKSPACE"/kernel/patches/t815-turbo/*.patch >/dev/null 2>&1; then
-            git am "$GITHUB_WORKSPACE"/kernel/patches/t815-turbo/*.patch
-            echo "Applied turbo patches"
-          fi
-          # Apply 32-bit cpufreq patches (frequency scaling DTS, needed by arm64 0019)
-          if ls "$GITHUB_WORKSPACE"/kernel/patches/t815-cpufreq/*.patch >/dev/null 2>&1; then
-            git am "$GITHUB_WORKSPACE"/kernel/patches/t815-cpufreq/*.patch
-            echo "Applied cpufreq patches"
-          fi
-          # Apply 32-bit charger patches (SM5703 charger, MUIC, USB OTG)
-          if ls "$GITHUB_WORKSPACE"/kernel/patches/t815-charger/*.patch >/dev/null 2>&1; then
-            git am "$GITHUB_WORKSPACE"/kernel/patches/t815-charger/*.patch
-            echo "Applied charger patches"
-          fi
-          # Apply 32-bit modem patches (brings in modem_v1 source code)
-          if ls "$GITHUB_WORKSPACE"/kernel/patches/t815-modem/*.patch >/dev/null 2>&1; then
-            git am "$GITHUB_WORKSPACE"/kernel/patches/t815-modem/*.patch
-            echo "Applied 32-bit modem patches"
-          fi
+          # Patch application order from the omarchy-tab-s2-t810 README
+          for s in \
+            bringup \
+            modem \
+            parity \
+            gps \
+            charger \
+            camera-af \
+            cpufreq \
+            power \
+            camera-mc \
+            power-gpu \
+            turbo \
+            sdcard \
+            bluetooth \
+            wifi-recovery \
+            sleep \
+            radio-fixes \
+            waydroid \
+          ; do
+            if ls "$GITHUB_WORKSPACE"/kernel/patches/t815-$s/*.patch >/dev/null 2>&1; then
+              git am "$GITHUB_WORKSPACE"/kernel/patches/t815-$s/*.patch
+              echo "Applied t815-$s"
+            fi
+          done
           # Apply arm64 patches (including the modem_v1 arm64 build fix)
           git am "$GITHUB_WORKSPACE"/kernel/patches/t815-arm64/*.patch
           echo "Applied $(git log --oneline v6.12.114..HEAD | wc -l) total patches"
