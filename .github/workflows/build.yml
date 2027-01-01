@@ -360,7 +360,7 @@ jobs:
     name: Assemble release zip
     runs-on: ubuntu-24.04-arm
     needs: [build-kernel, build-rootfs, build-boot-images]
-    if: ${{ always() && needs.build-kernel.result == 'success' && (!inputs.skip_rootfs && needs.build-rootfs.result == 'success') }}
+    if: ${{ always() && needs.build-kernel.result == 'success' && (inputs.skip_rootfs || needs.build-rootfs.result == 'success') && needs.build-boot-images.result == 'success' }}
     timeout-minutes: 67
     steps:
       - name: Checkout
