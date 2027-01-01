@@ -23,7 +23,7 @@ jobs:
   build-kernel:
     name: Build arm64 kernel
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     outputs:
       kernel-release: ${{ steps.build.outputs.release }}
       has-dtb: ${{ steps.collect.outputs.has-dtb }}
@@ -31,7 +31,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install cross-compilation toolchain
+      - name: Install cross-compilation toolchain and ccache
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq \
@@ -39,24 +39,40 @@ jobs:
             binutils-aarch64-linux-gnu \
             bc bison flex libssl-dev libelf-dev \
             cpio kmod xz-utils lz4 python3 \
-            device-tree-compiler git rsync
+            device-tree-compiler git rsync ccache
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-arm64-${{ env.LINUX_VERSION }}-${{ hashFiles('kernel/patches/**/*.patch') }}
+          restore-keys: |
+            ccache-arm64-${{ env.LINUX_VERSION }}-
 
       - name: Cache Linux source
+        id: cache-src
         uses: actions/cache@v4
         with:
           path: src/linux-6.12
-          key: linux-${{ env.LINUX_VERSION }}-src-v1
+          key: linux-${{ env.LINUX_VERSION }}-src-v2
 
       - name: Clone Linux ${{ env.LINUX_VERSION }}
+        if: steps.cache-src.outputs.cache-hit != 'true'
         run: |
-          if [ ! -d src/linux-6.12/.git ]; then
-            git clone --branch v${{ env.LINUX_VERSION }} --depth 1 \
-              https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git \
-              src/linux-6.12
-          fi
+          git clone --branch v${{ env.LINUX_VERSION }} --depth 1 \
+            https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git \
+            src/linux-6.12
+
+      - name: Reset source tree
+        run: |
           cd src/linux-6.12
           git checkout -- .
           git clean -fd
+
+      - name: Configure ccache
+        run: |
+          ccache -M 5G
+          ccache -z
 
       - name: Set git identity (for git am)
         run: |
@@ -104,29 +120,33 @@ jobs:
 
       - name: Verify board DTS exists
         run: |
-          # Check that the 32-bit board DTS was created by the bringup patches
           if [ -f src/linux-6.12/arch/arm/boot/dts/samsung/exynos5433-gts210ltexx.dts ]; then
             echo "✓ 32-bit board DTS exists"
           else
             echo "⚠ 32-bit board DTS NOT found — arm64 DTB will fail to compile"
-            echo "  The arm64 DTS includes <arm/samsung/exynos5433-gts210ltexx.dts>"
-            echo "  which must be created by the 32-bit bringup patches."
           fi
 
       - name: Configure kernel
         run: |
           mkdir -p out/t815-arm64
           cd src/linux-6.12
+          # The bringup patches create arch/arm/configs/gts210ltexx_defconfig
+          # (a 32-bit defconfig). For arm64 we start from defconfig and then
+          # merge the config fragments the patches create.
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
             O="$GITHUB_WORKSPACE/out/t815-arm64" defconfig
 
-          # Merge the config fragment if present
-          if [ -f "$GITHUB_WORKSPACE/kernel/config/config-arm64.local" ]; then
-            cp "$GITHUB_WORKSPACE/kernel/config/config-arm64.local" \
-               "$GITHUB_WORKSPACE/out/t815-arm64/arch/arm64/configs/"
-            make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
-              O="$GITHUB_WORKSPACE/out/t815-arm64" config-arm64.local
-          fi
+          # Merge config fragments if they exist
+          for frag in \
+            "$GITHUB_WORKSPACE"/arch/arm/configs/gts210ltexx_*.config \
+            "$GITHUB_WORKSPACE"/kernel/config/config-arm64.local \
+          ; do
+            if [ -f "$frag" ]; then
+              echo "Merging fragment: $(basename "$frag")"
+              scripts/kconfig/merge_config.sh -m -r \
+                "$GITHUB_WORKSPACE/out/t815-arm64/.config" "$frag"
+            fi
+          done
 
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
             O="$GITHUB_WORKSPACE/out/t815-arm64" olddefconfig
@@ -139,13 +159,18 @@ jobs:
         id: build
         run: |
           cd src/linux-6.12
-          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+          export CC="ccache aarch64-linux-gnu-gcc"
+          export CROSS_COMPILE="aarch64-linux-gnu-"
+          make ARCH=arm64 \
             O="$GITHUB_WORKSPACE/out/t815-arm64" \
             -j$(nproc) Image modules dtbs 2>&1 | tail -50
 
           RELEASE=$(cat "$GITHUB_WORKSPACE/out/t815-arm64/include/config/kernel.release" 2>/dev/null || echo "unknown")
           echo "release=$RELEASE" >> $GITHUB_OUTPUT
           echo "Kernel release: $RELEASE"
+
+          echo "=== ccache stats ==="
+          ccache -s
 
       - name: Install and package modules
         run: |
@@ -154,17 +179,22 @@ jobs:
             O="$GITHUB_WORKSPACE/out/t815-arm64" \
             INSTALL_MOD_PATH="$GITHUB_WORKSPACE/out/t815-arm64/mod-install" \
             modules_install
-          tar -C "$GITHUB_WORKSPACE/out/t815-arm64/mod-install" -cJf "$GITHUB_WORKSPACE/out/t815-arm64/modules.tar.xz" .
+          tar -C "$GITHUB_WORKSPACE/out/t815-arm64/mod-install" \
+            -cJf "$GITHUB_WORKSPACE/out/t815-arm64/modules.tar.xz" .
 
       - name: Collect artifacts
         id: collect
         run: |
-          OUT=out/t815-arm64
-          cp "$OUT/arch/arm64/boot/Image" "$OUT/Image"
-          cp "$OUT/.config" "$OUT/config-release-arm64"
-          cp "$OUT/System.map" "$OUT/"
+          OUT="$GITHUB_WORKSPACE/out/t815-arm64"
 
-          # Copy the board DTB
+          # Image is at $OUT/arch/arm64/boot/Image — copy to $OUT/
+          cp "$OUT/arch/arm64/boot/Image" "$OUT/Image"
+
+          # .config and System.map are already in $OUT/ from the build
+          cp "$OUT/.config" "$OUT/config-release-arm64"
+          # System.map is already at $OUT/System.map — no copy needed
+
+          # Copy the board DTB(s)
           DTB_FOUND=0
           for dtb in "$OUT"/arch/arm64/boot/dts/exynos/exynos5433-gts210ltexx*.dtb; do
             if [ -f "$dtb" ]; then
@@ -175,15 +205,13 @@ jobs:
           done
 
           if [ "$DTB_FOUND" = "0" ]; then
-            echo "⚠ No gts210ltexx DTB found — the 32-bit board DTS may be missing"
-            echo "  Check that kernel/patches/t815-bringup/0006-*.patch creates"
-            echo "  arch/arm/boot/dts/samsung/exynos5433-gts210ltexx.dts"
+            echo "⚠ No gts210ltexx DTB found"
           fi
           echo "has-dtb=$DTB_FOUND" >> $GITHUB_OUTPUT
 
           echo ""
           echo "=== Artifacts ==="
-          ls -lh "$OUT"/Image "$OUT"/*.dtb "$OUT"/modules.tar.xz "$OUT"/config-release-arm64 2>/dev/null || true
+          ls -lh "$OUT"/Image "$OUT"/*.dtb "$OUT"/modules.tar.xz "$OUT"/config-release-arm64 "$OUT"/System.map 2>/dev/null || true
 
       - name: Upload kernel artifacts
         uses: actions/upload-artifact@v4
@@ -274,7 +302,6 @@ jobs:
 
       - name: Build initramfs
         run: |
-          # The initramfs build runs in Docker and needs armhf busybox/e2fsck
           cd boot
           bash build-initramfs.sh \
             --out "$GITHUB_WORKSPACE/out/initramfs" \
@@ -395,7 +422,6 @@ jobs:
 
           mkdir -p out/zip
 
-          # Copy release artifacts
           if [ -d out/release/final ]; then
             cp -r out/release/final/* out/zip/
           else
@@ -407,43 +433,32 @@ jobs:
             cp out/release/kernel/modules.tar.xz out/zip/ 2>/dev/null || true
           fi
 
-          # Write README
-          cat > out/zip/README.md << 'EOF'
-          # Omarchy for Samsung Galaxy Tab S2 9.7 LTE (SM-T815N0)
+          cat > out/zip/README.md << 'READMEEOF'
+# Omarchy for Samsung Galaxy Tab S2 9.7 LTE (SM-T815N0)
 
-          ## Files
+## Files
 
-          | File | What |
-          |---|---|
-          | omarchy-arm64.img | Root filesystem (raw ext4, ~6 GB) |
-          | boot.img | Installer boot image (flash to BOOT) |
-          | recovery.img | Installer recovery image (flash to RECOVERY) |
-          | Image | arm64 kernel |
-          | exynos5433-gts210ltexx*.dtb | Device tree blobs |
-          | modules.tar.xz | Kernel modules |
-          | SHA256SUMS | Checksums |
+| File | What |
+|---|---|
+| omarchy-arm64.img | Root filesystem (raw ext4) |
+| boot.img | Installer boot image (flash to BOOT) |
+| recovery.img | Installer recovery image (flash to RECOVERY) |
+| Image | arm64 kernel |
+| exynos5433-gts210ltexx*.dtb | Device tree blobs |
+| modules.tar.xz | Kernel modules |
+| SHA256SUMS | Checksums |
 
-          ## Install
+## Install
 
-          1. Flash recovery.img to RECOVERY via Odin (AP slot) or Heimdall
-          2. Copy omarchy-arm64.img to microSD (exFAT) or internal storage
-          3. Boot into RECOVERY — installer runs automatically
-          4. See docs/INSTALL-ARM64.md for full instructions
+1. Flash recovery.img to RECOVERY via Odin (AP slot) or Heimdall
+2. Copy omarchy-arm64.img to microSD or internal storage
+3. Boot into RECOVERY — installer runs automatically
+4. See docs/INSTALL-ARM64.md for full instructions
+READMEEOF
 
-          ## Requirements
-
-          - SM-T815N0 with firmware T815N0KOS2CTJ3
-          - ~13 GB free internal storage
-          - Battery ≥ 30%
-
-          ## WARNING: Your warranty is now void.
-          EOF
-
-          # Generate checksums
           cd out/zip
           sha256sum * > SHA256SUMS 2>/dev/null || true
 
-          # Zip everything
           cd "$GITHUB_WORKSPACE"
           zip -r "omarchy-tab-s2-t815-${VERSION}.zip" out/zip/
           echo "=== Final zip ==="
@@ -481,7 +496,7 @@ jobs:
             ## Omarchy for Samsung Galaxy Tab S2 9.7 LTE (SM-T815N0)
 
             ### Contents
-            - arm64 Linux 6.12 kernel (21 patches, Exynos 5433)
+            - arm64 Linux 6.12 kernel (Exynos 5433)
             - Omarchy 4.5 rootfs (Hyprland, touch layer, AI apps)
             - Boot/recovery images (installer + rescue)
 

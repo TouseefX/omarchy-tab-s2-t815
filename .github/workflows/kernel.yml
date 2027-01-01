@@ -1,23 +1,31 @@
-name: Build kernel only
+name: Kernel-only build
 
 on:
-  workflow_dispatch:
   push:
+    branches: [main, master]
     paths:
       - 'kernel/**'
       - '.github/workflows/kernel.yml'
+  pull_request:
     branches: [main, master]
+    paths:
+      - 'kernel/**'
+      - '.github/workflows/kernel.yml'
+  workflow_dispatch:
+
+env:
+  LINUX_VERSION: "6.12.114"
 
 jobs:
-  build-kernel:
-    name: Cross-compile arm64 kernel
+  build:
+    name: Build arm64 kernel (test)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install toolchain
+      - name: Install cross-compilation toolchain and ccache
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq \
@@ -25,21 +33,40 @@ jobs:
             binutils-aarch64-linux-gnu \
             bc bison flex libssl-dev libelf-dev \
             cpio kmod xz-utils lz4 python3 \
-            device-tree-compiler git rsync
+            device-tree-compiler git rsync ccache
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-arm64-${{ env.LINUX_VERSION }}-${{ hashFiles('kernel/patches/**/*.patch') }}
+          restore-keys: |
+            ccache-arm64-${{ env.LINUX_VERSION }}-
 
       - name: Cache Linux source
+        id: cache-src
         uses: actions/cache@v4
         with:
           path: src/linux-6.12
-          key: linux-6.12.114-${{ runner.os }}-v1
+          key: linux-${{ env.LINUX_VERSION }}-src-v2
 
-      - name: Clone Linux 6.12.114
+      - name: Clone Linux ${{ env.LINUX_VERSION }}
+        if: steps.cache-src.outputs.cache-hit != 'true'
         run: |
-          if [ ! -d src/linux-6.12/.git ]; then
-            git clone --branch v6.12.114 --depth 1 \
-              https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git \
-              src/linux-6.12
-          fi
+          git clone --branch v${{ env.LINUX_VERSION }} --depth 1 \
+            https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git \
+            src/linux-6.12
+
+      - name: Reset source tree
+        run: |
+          cd src/linux-6.12
+          git checkout -- .
+          git clean -fd
+
+      - name: Configure ccache
+        run: |
+          ccache -M 5G
+          ccache -z
 
       - name: Set git identity (for git am)
         run: |
@@ -49,11 +76,8 @@ jobs:
       - name: Apply patches
         run: |
           cd src/linux-6.12
-          git checkout -- .
-          git clean -fd
           git checkout v6.12.114 -- . 2>/dev/null || true
           git switch -C t815-arm64 v6.12.114
-          # Patch application order from the omarchy-tab-s2-t810 README
           for s in \
             bringup \
             modem \
@@ -78,7 +102,6 @@ jobs:
               echo "Applied t815-$s"
             fi
           done
-          # Apply arm64 patches (including the modem_v1 arm64 build fix)
           git am "$GITHUB_WORKSPACE"/kernel/patches/t815-arm64/*.patch
           echo "Applied $(git log --oneline v6.12.114..HEAD | wc -l) total patches"
 
@@ -88,64 +111,60 @@ jobs:
           cd src/linux-6.12
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
             O="$GITHUB_WORKSPACE/out/t815-arm64" defconfig
-          # Merge the config fragment if present
-          if [ -f "$GITHUB_WORKSPACE/kernel/config/config-arm64.local" ]; then
-            cp "$GITHUB_WORKSPACE/kernel/config/config-arm64.local" \
-               "$GITHUB_WORKSPACE/out/t815-arm64/arch/arm64/configs/"
-            make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
-              O="$GITHUB_WORKSPACE/out/t815-arm64" \
-              config-arm64.local
-          fi
+          for frag in \
+            "$GITHUB_WORKSPACE"/arch/arm/configs/gts210ltexx_*.config \
+            "$GITHUB_WORKSPACE"/kernel/config/config-arm64.local \
+          ; do
+            if [ -f "$frag" ]; then
+              echo "Merging fragment: $(basename "$frag")"
+              scripts/kconfig/merge_config.sh -m -r \
+                "$GITHUB_WORKSPACE/out/t815-arm64/.config" "$frag"
+            fi
+          done
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
             O="$GITHUB_WORKSPACE/out/t815-arm64" olddefconfig
 
       - name: Build
         run: |
           cd src/linux-6.12
-          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+          export CC="ccache aarch64-linux-gnu-gcc"
+          export CROSS_COMPILE="aarch64-linux-gnu-"
+          make ARCH=arm64 \
             O="$GITHUB_WORKSPACE/out/t815-arm64" \
-            -j$(nproc) Image modules dtbs 2>&1 | tail -30
+            -j$(nproc) Image modules dtbs 2>&1 | tail -50
+          echo "=== ccache stats ==="
+          ccache -s
 
-          echo "=== Kernel release ==="
-          cat "$GITHUB_WORKSPACE/out/t815-arm64/include/config/kernel.release" 2>/dev/null || echo "unknown"
-
-      - name: Install and package modules
+      - name: Install modules
         run: |
           cd src/linux-6.12
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
             O="$GITHUB_WORKSPACE/out/t815-arm64" \
             INSTALL_MOD_PATH="$GITHUB_WORKSPACE/out/t815-arm64/mod-install" \
             modules_install
-          tar -C out/t815-arm64/mod-install -cJf out/t815-arm64/modules.tar.xz .
+          tar -C "$GITHUB_WORKSPACE/out/t815-arm64/mod-install" \
+            -cJf "$GITHUB_WORKSPACE/out/t815-arm64/modules.tar.xz" .
 
       - name: Collect artifacts
         run: |
-          OUT=out/t815-arm64
-          cp $OUT/arch/arm64/boot/Image $OUT/Image
-          cp $OUT/.config $OUT/config-release-arm64
-          cp $OUT/System.map $OUT/
-          cp $OUT/arch/arm64/boot/dts/exynos/exynos5433-gts210ltexx*.dtb $OUT/ 2>/dev/null || \
-            echo "WARNING: gts210ltexx DTBs not found — the 32-bit board DTS may be missing"
-          # The 32-bit board DTS (exynos5433-gts210ltexx.dts) is created by
-          # the bringup patch in kernel/patches/t815-bringup/0006-*.patch.
-          # If it's not in the arm64 tree, copy it from the arm32 build:
-          if ! ls $OUT/exynos5433-gts210ltexx*.dtb 2>/dev/null; then
-            echo "NOTE: The arm64 DTS includes <arm/samsung/exynos5433-gts210ltexx.dts>"
-            echo "      which is created by the 32-bit bringup patches."
-            echo "      You may need to apply kernel/patches/t815-bringup/*.patch first."
-          fi
-
+          OUT="$GITHUB_WORKSPACE/out/t815-arm64"
+          cp "$OUT/arch/arm64/boot/Image" "$OUT/Image"
+          cp "$OUT/.config" "$OUT/config-release-arm64"
+          # System.map is already at $OUT/System.map
+          for dtb in "$OUT"/arch/arm64/boot/dts/exynos/exynos5433-gts210ltexx*.dtb; do
+            [ -f "$dtb" ] && cp "$dtb" "$OUT/" && echo "✓ $(basename "$dtb")"
+          done
           echo "=== Artifacts ==="
-          ls -lh $OUT/Image $OUT/*.dtb $OUT/modules.tar.xz $OUT/config-release-arm64 2>/dev/null
+          ls -lh "$OUT"/Image "$OUT"/*.dtb "$OUT"/modules.tar.xz "$OUT"/System.map 2>/dev/null || true
 
-      - name: Upload kernel
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: t815-kernel
+          name: kernel-build
           path: |
             out/t815-arm64/Image
             out/t815-arm64/*.dtb
             out/t815-arm64/modules.tar.xz
             out/t815-arm64/config-release-arm64
             out/t815-arm64/System.map
-          retention-days: 30
+          retention-days: 14
