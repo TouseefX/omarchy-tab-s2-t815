@@ -58,7 +58,7 @@ index 403631ada..ab52e3123 100644
  	select REGMAP_I2C
  	help
  	  Say Y here to enable read-only support for the Silicon Mitus
- 	  SM5703 fuel gauge, as found on the Samsung Galaxy Tab S2 9.7 Wi-Fi.
+ 	  SM5703 fuel gauge, as found on the Samsung Galaxy Tab S2 9.7 LTE.
  	  The driver reports the state of charge, voltage, current and
 -	  temperature measured by the gauge.  It never writes to the chip,
 -	  which must have been initialised with a battery model beforehand

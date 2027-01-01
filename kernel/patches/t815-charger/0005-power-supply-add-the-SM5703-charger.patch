@@ -126,7 +126,7 @@ index 000000000..6de472dc2
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Driver for the charger block of the Silicon Mitus SM5703, as found on
-+ * the Samsung Galaxy Tab S2 9.7 Wi-Fi (SM-T815, board "gts210ltexx").
++ * the Samsung Galaxy Tab S2 9.7 LTE (SM-T815, board "gts210ltexx").
 + *
 + * Written from the stock Android driver:
 + *   02_sources/kernel_universal5433/drivers/battery/sm5703_charger.c
@@ -938,7 +938,7 @@ index 000000000..7ffdd5586
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +/*
 + * Pure charging decisions for the Silicon Mitus SM5703 charger, as found
-+ * on the Samsung Galaxy Tab S2 9.7 Wi-Fi (SM-T815, board "gts210ltexx").
++ * on the Samsung Galaxy Tab S2 9.7 LTE (SM-T815, board "gts210ltexx").
 + *
 + * The thresholds and the limits come from the stock Android driver and its
 + * device tree:

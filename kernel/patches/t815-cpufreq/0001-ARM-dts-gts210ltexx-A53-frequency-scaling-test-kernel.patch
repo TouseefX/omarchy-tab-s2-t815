@@ -43,7 +43,7 @@ index 000000000..847b9532b
 @@ -0,0 +1,264 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
-+ * Samsung Galaxy Tab S2 9.7 Wi-Fi (SM-T815), Exynos5433 - CPU frequency
++ * Samsung Galaxy Tab S2 9.7 LTE (SM-T815), Exynos5433 - CPU frequency
 + * scaling, stage 1 for the A53s (docs/hardware/CPUFREQ.md in the
 + * omarchy-tab-s2 repository).
 + *
