@@ -58,6 +58,11 @@ jobs:
           git checkout -- .
           git clean -fd
 
+      - name: Set git identity (for git am)
+        run: |
+          git config --global user.email "t815-port@users.noreply.github.com"
+          git config --global user.name "T815 Port Builder"
+
       - name: Apply 32-bit bringup patches (creates the board DTS)
         run: |
           cd src/linux-6.12
