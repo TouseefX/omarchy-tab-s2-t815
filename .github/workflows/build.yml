@@ -69,12 +69,27 @@ jobs:
           git switch -C t815-bringup v${{ env.LINUX_VERSION }}
           # The arm64 DTS includes <arm/samsung/exynos5433-gts210ltexx.dts>
           # which is created by the 32-bit bringup patch 0006.
-          # We apply the 32-bit patches first, then the arm64 ones on top.
+          # We apply the 32-bit patches first, then the modem patches (which
+          # bring in the modem_v1 source code), then the arm64 ones on top.
           if ls "$GITHUB_WORKSPACE"/kernel/patches/t815-bringup/*.patch >/dev/null 2>&1; then
             git am "$GITHUB_WORKSPACE"/kernel/patches/t815-bringup/*.patch
             echo "Applied $(git log --oneline v${{ env.LINUX_VERSION }}..HEAD | wc -l) 32-bit bringup patches"
           else
             echo "No 32-bit bringup patches found (kernel/patches/t815-bringup/)"
+          fi
+
+      - name: Apply 32-bit modem patches (brings in modem_v1 source code)
+        run: |
+          cd src/linux-6.12
+          # The t715-modem series (16 patches) imports Samsung's 3.10 modem_v1
+          # driver, the MIPI-LLI driver, and the SS333 modem device tree.
+          # Without these, patch 0009 (modem_v1 build on arm64) has nothing
+          # to modify and the kernel builds without modem support.
+          if ls "$GITHUB_WORKSPACE"/kernel/patches/t815-modem/*.patch >/dev/null 2>&1; then
+            git am "$GITHUB_WORKSPACE"/kernel/patches/t815-modem/*.patch
+            echo "Applied $(git log --oneline v${{ env.LINUX_VERSION }}..HEAD | wc -l) total patches (bringup + modem)"
+          else
+            echo "No modem patches found — modem_v1 will not be available"
           fi
 
       - name: Apply arm64 patches
