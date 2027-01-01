@@ -232,7 +232,7 @@ jobs:
     name: Build rootfs image
     runs-on: ubuntu-24.04-arm
     if: ${{ !inputs.skip_rootfs }}
-    timeout-minutes: 90
+    timeout-minutes: 67
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -281,7 +281,7 @@ jobs:
     name: Build boot images
     runs-on: ubuntu-24.04-arm
     needs: [build-kernel]
-    timeout-minutes: 30
+    timeout-minutes: 67
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -361,7 +361,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     needs: [build-kernel, build-rootfs, build-boot-images]
     if: ${{ always() && needs.build-kernel.result == 'success' && (!inputs.skip_rootfs && needs.build-rootfs.result == 'success') }}
-    timeout-minutes: 60
+    timeout-minutes: 67
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -433,28 +433,28 @@ jobs:
             cp out/release/kernel/modules.tar.xz out/zip/ 2>/dev/null || true
           fi
 
-          cat > out/zip/README.md << 'READMEEOF'
-# Omarchy for Samsung Galaxy Tab S2 9.7 LTE (SM-T815N0)
-
-## Files
-
-| File | What |
-|---|---|
-| omarchy-arm64.img | Root filesystem (raw ext4) |
-| boot.img | Installer boot image (flash to BOOT) |
-| recovery.img | Installer recovery image (flash to RECOVERY) |
-| Image | arm64 kernel |
-| exynos5433-gts210ltexx*.dtb | Device tree blobs |
-| modules.tar.xz | Kernel modules |
-| SHA256SUMS | Checksums |
-
-## Install
-
-1. Flash recovery.img to RECOVERY via Odin (AP slot) or Heimdall
-2. Copy omarchy-arm64.img to microSD or internal storage
-3. Boot into RECOVERY — installer runs automatically
-4. See docs/INSTALL-ARM64.md for full instructions
-READMEEOF
+          printf '%s\n' \
+            '# Omarchy for Samsung Galaxy Tab S2 9.7 LTE (SM-T815N0)' \
+            '' \
+            '## Files' \
+            '' \
+            '| File | What |' \
+            '|---|---|' \
+            '| omarchy-arm64.img | Root filesystem (raw ext4) |' \
+            '| boot.img | Installer boot image (flash to BOOT) |' \
+            '| recovery.img | Installer recovery image (flash to RECOVERY) |' \
+            '| Image | arm64 kernel |' \
+            '| exynos5433-gts210ltexx*.dtb | Device tree blobs |' \
+            '| modules.tar.xz | Kernel modules |' \
+            '| SHA256SUMS | Checksums |' \
+            '' \
+            '## Install' \
+            '' \
+            '1. Flash recovery.img to RECOVERY via Odin (AP slot) or Heimdall' \
+            '2. Copy omarchy-arm64.img to microSD or internal storage' \
+            '3. Boot into RECOVERY — installer runs automatically' \
+            '4. See docs/INSTALL-ARM64.md for full instructions' \
+            > out/zip/README.md
 
           cd out/zip
           sha256sum * > SHA256SUMS 2>/dev/null || true

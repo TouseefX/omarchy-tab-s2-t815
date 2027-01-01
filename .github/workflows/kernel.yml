@@ -20,7 +20,7 @@ jobs:
   build:
     name: Build arm64 kernel (test)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 67
     steps:
       - name: Checkout
         uses: actions/checkout@v4
