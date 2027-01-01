@@ -19,7 +19,7 @@ index d42856ce2..7d882cc0c 100644
 @@ -301,3 +301,9 @@ CONFIG_GPIO_ARIZONA=m
  CONFIG_DMADEVICES=y
  CONFIG_PL330_DMA=m
- CONFIG_SND_SOC_SAMSUNG_GTS28_WM1814=m
+ CONFIG_SND_SOC_SAMSUNG_GTS210_WM1814=m
 +
 +# pacman's download sandbox restricts itself with Landlock, and refuses to run
 +# without it. Landlock alone: this kernel has no other LSM.
