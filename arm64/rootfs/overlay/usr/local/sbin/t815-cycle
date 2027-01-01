@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# t815-cycle — stop the Shannon modem before a reboot into a test image,
+# so the CP does not hold the MIPI-LLI link or write to RADIO/m9kefs while
+# the AP reboots.
+#
+# On the SM-T815N0, the modem is managed by cbd (CP Boot Daemon) and rild.
+# Both must be stopped cleanly before the AP reboots.
+#
+# Usage: t815-cycle           stop modem services, then reboot
+#        t815-cycle --poweroff   stop modem services, then power off
+set -euo pipefail
+
+action=reboot
+[[ "${1:-}" == "--poweroff" ]] && action=poweroff
+
+echo ">>> Stopping Shannon modem services before $action"
+systemctl stop rild.service 2>/dev/null || true
+systemctl stop t815-rild.service 2>/dev/null || true
+systemctl stop t815-cbd.service 2>/dev/null || true
+
+# Give the CP time to release the MIPI-LLI link and power down.
+sleep 2
+
+echo ">>> Modem services stopped, proceeding with $action"
+if [[ "$action" == "poweroff" ]]; then
+    systemctl poweroff
+else
+    systemctl reboot
+fi

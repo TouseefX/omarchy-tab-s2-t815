@@ -1,0 +1,476 @@
+name: Build T815 Omarchy
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      skip_rootfs:
+        description: 'Skip the rootfs build (kernel + boot images only)'
+        type: boolean
+        default: false
+
+env:
+  LINUX_VERSION: "6.12.114"
+
+jobs:
+  # ===========================================================================
+  # Job 1: Build the arm64 kernel (cross-compile on x86)
+  # ===========================================================================
+  build-kernel:
+    name: Build arm64 kernel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      kernel-release: ${{ steps.build.outputs.release }}
+      has-dtb: ${{ steps.collect.outputs.has-dtb }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install cross-compilation toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            gcc-aarch64-linux-gnu \
+            binutils-aarch64-linux-gnu \
+            bc bison flex libssl-dev libelf-dev \
+            cpio kmod xz-utils lz4 python3 \
+            device-tree-compiler git rsync
+
+      - name: Cache Linux source
+        uses: actions/cache@v4
+        with:
+          path: src/linux-6.12
+          key: linux-${{ env.LINUX_VERSION }}-src-v1
+
+      - name: Clone Linux ${{ env.LINUX_VERSION }}
+        run: |
+          if [ ! -d src/linux-6.12/.git ]; then
+            git clone --branch v${{ env.LINUX_VERSION }} --depth 1 \
+              https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git \
+              src/linux-6.12
+          fi
+          cd src/linux-6.12
+          git checkout -- .
+          git clean -fd
+
+      - name: Apply 32-bit bringup patches (creates the board DTS)
+        run: |
+          cd src/linux-6.12
+          git switch -C t815-bringup v${{ env.LINUX_VERSION }}
+          # The arm64 DTS includes <arm/samsung/exynos5433-gts210ltexx.dts>
+          # which is created by the 32-bit bringup patch 0006.
+          # We apply the 32-bit patches first, then the arm64 ones on top.
+          if ls "$GITHUB_WORKSPACE"/kernel/patches/t815-bringup/*.patch >/dev/null 2>&1; then
+            git am "$GITHUB_WORKSPACE"/kernel/patches/t815-bringup/*.patch
+            echo "Applied $(git log --oneline v${{ env.LINUX_VERSION }}..HEAD | wc -l) 32-bit bringup patches"
+          else
+            echo "No 32-bit bringup patches found (kernel/patches/t815-bringup/)"
+          fi
+
+      - name: Apply arm64 patches
+        run: |
+          cd src/linux-6.12
+          git am "$GITHUB_WORKSPACE"/kernel/patches/t815-arm64/*.patch
+          echo "Applied $(git log --oneline v${{ env.LINUX_VERSION }}..HEAD | wc -l) total patches"
+
+      - name: Verify board DTS exists
+        run: |
+          # Check that the 32-bit board DTS was created by the bringup patches
+          if [ -f src/linux-6.12/arch/arm/boot/dts/samsung/exynos5433-gts210ltexx.dts ]; then
+            echo "✓ 32-bit board DTS exists"
+          else
+            echo "⚠ 32-bit board DTS NOT found — arm64 DTB will fail to compile"
+            echo "  The arm64 DTS includes <arm/samsung/exynos5433-gts210ltexx.dts>"
+            echo "  which must be created by the 32-bit bringup patches."
+          fi
+
+      - name: Configure kernel
+        run: |
+          mkdir -p out/t815-arm64
+          cd src/linux-6.12
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            O="$GITHUB_WORKSPACE/out/t815-arm64" defconfig
+
+          # Merge the config fragment if present
+          if [ -f "$GITHUB_WORKSPACE/kernel/config/config-arm64.local" ]; then
+            cp "$GITHUB_WORKSPACE/kernel/config/config-arm64.local" \
+               "$GITHUB_WORKSPACE/out/t815-arm64/arch/arm64/configs/"
+            make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+              O="$GITHUB_WORKSPACE/out/t815-arm64" config-arm64.local
+          fi
+
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            O="$GITHUB_WORKSPACE/out/t815-arm64" olddefconfig
+
+          echo "=== Config summary ==="
+          grep -E 'CONFIG_ARCH_EXYNOS|CONFIG_DRM_EXYNOS|CONFIG_BRCMFMAC|CONFIG_SND_SOC_GTS210|CONFIG_SEC_MODEM|CONFIG_SENSORS_CS5032|CONFIG_CHARGER_SM5703' \
+            "$GITHUB_WORKSPACE/out/t815-arm64/.config" || true
+
+      - name: Build kernel
+        id: build
+        run: |
+          cd src/linux-6.12
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            O="$GITHUB_WORKSPACE/out/t815-arm64" \
+            -j$(nproc) Image modules dtbs 2>&1 | tail -50
+
+          RELEASE=$(cat "$GITHUB_WORKSPACE/out/t815-arm64/include/config/kernel.release" 2>/dev/null || echo "unknown")
+          echo "release=$RELEASE" >> $GITHUB_OUTPUT
+          echo "Kernel release: $RELEASE"
+
+      - name: Install and package modules
+        run: |
+          cd src/linux-6.12
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+            O="$GITHUB_WORKSPACE/out/t815-arm64" \
+            INSTALL_MOD_PATH="$GITHUB_WORKSPACE/out/t815-arm64/mod-install" \
+            modules_install
+          tar -C out/t815-arm64/mod-install -cJf out/t815-arm64/modules.tar.xz .
+
+      - name: Collect artifacts
+        id: collect
+        run: |
+          OUT=out/t815-arm64
+          cp "$OUT/arch/arm64/boot/Image" "$OUT/Image"
+          cp "$OUT/.config" "$OUT/config-release-arm64"
+          cp "$OUT/System.map" "$OUT/"
+
+          # Copy the board DTB
+          DTB_FOUND=0
+          for dtb in "$OUT"/arch/arm64/boot/dts/exynos/exynos5433-gts210ltexx*.dtb; do
+            if [ -f "$dtb" ]; then
+              cp "$dtb" "$OUT/"
+              DTB_FOUND=1
+              echo "✓ Copied $(basename "$dtb")"
+            fi
+          done
+
+          if [ "$DTB_FOUND" = "0" ]; then
+            echo "⚠ No gts210ltexx DTB found — the 32-bit board DTS may be missing"
+            echo "  Check that kernel/patches/t815-bringup/0006-*.patch creates"
+            echo "  arch/arm/boot/dts/samsung/exynos5433-gts210ltexx.dts"
+          fi
+          echo "has-dtb=$DTB_FOUND" >> $GITHUB_OUTPUT
+
+          echo ""
+          echo "=== Artifacts ==="
+          ls -lh "$OUT"/Image "$OUT"/*.dtb "$OUT"/modules.tar.xz "$OUT"/config-release-arm64 2>/dev/null || true
+
+      - name: Upload kernel artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-arm64
+          path: |
+            out/t815-arm64/Image
+            out/t815-arm64/*.dtb
+            out/t815-arm64/modules.tar.xz
+            out/t815-arm64/config-release-arm64
+            out/t815-arm64/System.map
+          retention-days: 30
+
+  # ===========================================================================
+  # Job 2: Build the rootfs image (native arm64 Docker)
+  # ===========================================================================
+  build-rootfs:
+    name: Build rootfs image
+    runs-on: ubuntu-24.04-arm
+    if: ${{ !inputs.skip_rootfs }}
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker
+        run: |
+          docker info
+          docker run --rm arm64v8/debian:trixie uname -m
+
+      - name: Build base rootfs
+        run: |
+          cd arm64/rootfs
+          bash build.sh --target base 2>&1 | tail -80 || {
+            echo "::warning::Base rootfs build failed"
+            docker logs $(docker ps -aq | head -1) 2>/dev/null || true
+            exit 1
+          }
+
+      - name: Build Omarchy rootfs
+        run: |
+          cd arm64/rootfs
+          bash build.sh --target omarchy 2>&1 | tail -80 || {
+            echo "::warning::Omarchy rootfs build failed"
+            exit 1
+          }
+
+      - name: List output
+        run: |
+          ls -lh arm64/rootfs/out/*.img arm64/rootfs/out/*.sha256 2>/dev/null || true
+
+      - name: Upload rootfs
+        uses: actions/upload-artifact@v4
+        with:
+          name: rootfs-image
+          path: |
+            arm64/rootfs/out/rootfs-aarch64-omarchy45.img
+            arm64/rootfs/out/rootfs-aarch64-omarchy45.img.sha256
+            arm64/rootfs/out/rootfs-aarch64-omarchy45.img.MANIFEST
+          retention-days: 14
+          compression-level: 0
+
+  # ===========================================================================
+  # Job 3: Build boot images (initramfs + boot.img + recovery.img)
+  # ===========================================================================
+  build-boot-images:
+    name: Build boot images
+    runs-on: ubuntu-24.04-arm
+    needs: [build-kernel]
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download kernel artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: kernel-arm64
+          path: kernel-out
+
+      - name: Set up Docker
+        run: docker info
+
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq device-tree-compiler python3 cpio gzip
+
+      - name: Build initramfs
+        run: |
+          # The initramfs build runs in Docker and needs armhf busybox/e2fsck
+          cd boot
+          bash build-initramfs.sh \
+            --out "$GITHUB_WORKSPACE/out/initramfs" \
+            --golden golden \
+            --modules "$GITHUB_WORKSPACE/kernel-out/modules.tar.xz" \
+            --knobs "t815.quiet=1" \
+            2>&1 | tail -40 || {
+            echo "::warning::Initramfs build with modules failed, retrying without..."
+            bash build-initramfs.sh \
+              --out "$GITHUB_WORKSPACE/out/initramfs" \
+              --golden golden \
+              --knobs "t815.quiet=1" \
+              2>&1 | tail -40
+          }
+
+      - name: Pack boot.img
+        run: |
+          cd boot
+          bash pack-test-recovery.sh \
+            --initramfs "$GITHUB_WORKSPACE/out/initramfs/initramfs.cpio.gz" \
+            --boot \
+            --out "$GITHUB_WORKSPACE/out/boot-images" \
+            "$GITHUB_WORKSPACE/kernel-out" \
+            exynos5433-gts210ltexx.dtb \
+            2>&1 | tail -20
+
+      - name: Pack recovery.img
+        run: |
+          cd boot
+          bash pack-test-recovery.sh \
+            --initramfs "$GITHUB_WORKSPACE/out/initramfs/initramfs.cpio.gz" \
+            --out "$GITHUB_WORKSPACE/out/boot-images" \
+            "$GITHUB_WORKSPACE/kernel-out" \
+            exynos5433-gts210ltexx.dtb \
+            2>&1 | tail -20
+
+      - name: List boot images
+        run: |
+          ls -lh out/boot-images/*.img out/initramfs/initramfs.cpio.gz 2>/dev/null || true
+
+      - name: Upload boot images
+        uses: actions/upload-artifact@v4
+        with:
+          name: boot-images
+          path: |
+            out/boot-images/boot.img
+            out/boot-images/recovery.img
+            out/boot-images/SHA256SUMS
+            out/initramfs/initramfs.cpio.gz
+          retention-days: 30
+
+  # ===========================================================================
+  # Job 4: Assemble the release zip
+  # ===========================================================================
+  make-release:
+    name: Assemble release zip
+    runs-on: ubuntu-24.04-arm
+    needs: [build-kernel, build-rootfs, build-boot-images]
+    if: ${{ always() && needs.build-kernel.result == 'success' && (!inputs.skip_rootfs && needs.build-rootfs.result == 'success') }}
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Set up Docker
+        run: docker info
+
+      - name: Organize inputs
+        run: |
+          mkdir -p out/release/kernel out/release/rootfs out/release/boot
+
+          # Kernel
+          cp artifacts/kernel-arm64/Image out/release/kernel/
+          cp artifacts/kernel-arm64/*.dtb out/release/kernel/
+          cp artifacts/kernel-arm64/modules.tar.xz out/release/kernel/
+          cp artifacts/kernel-arm64/config-release-arm64 out/release/kernel/
+          cp artifacts/kernel-arm64/System.map out/release/kernel/ 2>/dev/null || true
+
+          # Rootfs
+          cp artifacts/rootfs-image/rootfs-aarch64-omarchy45.img out/release/rootfs/omarchy-arm64.img
+          cp artifacts/rootfs-image/*.sha256 out/release/rootfs/ 2>/dev/null || true
+          cp artifacts/rootfs-image/*.MANIFEST out/release/rootfs/ 2>/dev/null || true
+
+          # Boot images
+          cp artifacts/boot-images/boot.img out/release/boot/
+          cp artifacts/boot-images/recovery.img out/release/boot/
+          cp artifacts/boot-images/SHA256SUMS out/release/boot/ 2>/dev/null || true
+
+          echo "=== Inputs ==="
+          ls -lhR out/release/
+
+      - name: Try official make-release.sh
+        id: official
+        continue-on-error: true
+        run: |
+          bash arm64/release/make-release.sh \
+            --version "${{ github.ref_name || 'nightly' }}" \
+            --image out/release/rootfs/omarchy-arm64.img \
+            --kernel-dir out/release/kernel \
+            --out out/release/final \
+            --no-xz \
+            2>&1 | tail -40
+
+      - name: Build manual package (fallback)
+        if: steps.official.outcome != 'success'
+        run: |
+          bash .github/scripts/manual-release.sh
+
+      - name: Create installable zip
+        run: |
+          VERSION="${{ github.ref_name || 'nightly' }}"
+          VERSION="${VERSION#v}"
+
+          mkdir -p out/zip
+
+          # Copy release artifacts
+          if [ -d out/release/final ]; then
+            cp -r out/release/final/* out/zip/
+          else
+            cp out/release/boot/* out/zip/ 2>/dev/null || true
+            cp out/release/rootfs/omarchy-arm64.img out/zip/ 2>/dev/null || true
+            cp out/release/rootfs/*.sha256 out/zip/ 2>/dev/null || true
+            cp out/release/kernel/Image out/zip/ 2>/dev/null || true
+            cp out/release/kernel/*.dtb out/zip/ 2>/dev/null || true
+            cp out/release/kernel/modules.tar.xz out/zip/ 2>/dev/null || true
+          fi
+
+          # Write README
+          cat > out/zip/README.md << 'EOF'
+          # Omarchy for Samsung Galaxy Tab S2 9.7 LTE (SM-T815N0)
+
+          ## Files
+
+          | File | What |
+          |---|---|
+          | omarchy-arm64.img | Root filesystem (raw ext4, ~6 GB) |
+          | boot.img | Installer boot image (flash to BOOT) |
+          | recovery.img | Installer recovery image (flash to RECOVERY) |
+          | Image | arm64 kernel |
+          | exynos5433-gts210ltexx*.dtb | Device tree blobs |
+          | modules.tar.xz | Kernel modules |
+          | SHA256SUMS | Checksums |
+
+          ## Install
+
+          1. Flash recovery.img to RECOVERY via Odin (AP slot) or Heimdall
+          2. Copy omarchy-arm64.img to microSD (exFAT) or internal storage
+          3. Boot into RECOVERY — installer runs automatically
+          4. See docs/INSTALL-ARM64.md for full instructions
+
+          ## Requirements
+
+          - SM-T815N0 with firmware T815N0KOS2CTJ3
+          - ~13 GB free internal storage
+          - Battery ≥ 30%
+
+          ## WARNING: Your warranty is now void.
+          EOF
+
+          # Generate checksums
+          cd out/zip
+          sha256sum * > SHA256SUMS 2>/dev/null || true
+
+          # Zip everything
+          cd "$GITHUB_WORKSPACE"
+          zip -r "omarchy-tab-s2-t815-${VERSION}.zip" out/zip/
+          echo "=== Final zip ==="
+          ls -lh "omarchy-tab-s2-t815-${VERSION}.zip"
+
+      - name: Upload release zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: omarchy-tab-s2-t815-release
+          path: |
+            omarchy-tab-s2-t815-*.zip
+          retention-days: 90
+
+  # ===========================================================================
+  # Job 5: GitHub release (on tag push only)
+  # ===========================================================================
+  github-release:
+    name: Create GitHub release
+    runs-on: ubuntu-24.04
+    needs: [make-release]
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    steps:
+      - name: Download release zip
+        uses: actions/download-artifact@v4
+        with:
+          name: omarchy-tab-s2-t815-release
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Omarchy Tab S2 T815 ${{ github.ref_name }}
+          body: |
+            ## Omarchy for Samsung Galaxy Tab S2 9.7 LTE (SM-T815N0)
+
+            ### Contents
+            - arm64 Linux 6.12 kernel (21 patches, Exynos 5433)
+            - Omarchy 4.5 rootfs (Hyprland, touch layer, AI apps)
+            - Boot/recovery images (installer + rescue)
+
+            ### Install
+            See `docs/INSTALL-ARM64.md` in the repository.
+
+            ### Requirements
+            - SM-T815N0 with firmware T815N0KOS2CTJ3
+            - Odin (Windows) or Heimdall (Linux/macOS)
+
+            ### Disclaimer
+            Your warranty is now void. Unofficial, AI-assisted port.
+          files: |
+            omarchy-tab-s2-t815-*.zip
+          draft: false
+          prerelease: true

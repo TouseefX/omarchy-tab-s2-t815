@@ -1,0 +1,1 @@
+TODO_FORGED_FROM_STOCK  the loader forged from line 1 of stock.sha256 (build with bunnyloader-t815's build_kboot.py --prod, then sha256sum the first 7340032 bytes)

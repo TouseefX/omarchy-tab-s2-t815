@@ -1,0 +1,12 @@
+# Galaxy Tab S2 (SM-T815), arm64: reboot unless /run/t815-stay exists, at the
+# time t815-return.timer says (t815.return=MIN on the kernel command line).
+# Never started without that knob (its condition, and nothing enables the
+# timer then).
+[Unit]
+Description=Galaxy Tab S2: reboot to the arm32 system unless /run/t815-stay exists (t815.return=MIN)
+Documentation=file:///usr/share/doc/t815-arm64/README.md
+ConditionKernelCommandLine=t815.return
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/t815-return

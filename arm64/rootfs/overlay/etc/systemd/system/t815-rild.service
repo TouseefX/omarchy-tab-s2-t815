@@ -1,0 +1,21 @@
+# Radio Interface Layer Daemon (rild) — Samsung RIL for the Shannon modem.
+#
+# rild connects to the booted Shannon modem through libsec-ril.so and exposes
+# the radio interface to Android's telephony framework (or oFono on Linux).
+# Requires cbd to have loaded the CP firmware first.
+#
+# The rild binary and libsec-ril.so are extracted from the stock
+# T815N0KOS2CTJ3 SYSTEM partition (not shipped here).
+[Unit]
+Description=Radio Interface Layer Daemon (rild) for the Shannon LTE modem (SM-T815N0)
+After=t815-cbd.service
+Requires=t815-cbd.service
+
+[Service]
+Type=simple
+ExecStart=/system/bin/rild
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

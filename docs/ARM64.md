@@ -1,0 +1,81 @@
+# The 64-bit port: arm64 Omarchy on the Galaxy Tab S2 9.7 Wi-Fi (`SM-T815`)
+
+The tablet's SoC, the Exynos 5433, is a 64-bit one that Samsung's signed bootloader starts in
+32 bits. Ported from elkir0's `SM-T715` 64-bit stack to **`SM-T815` (`gts210ltexx` / `T815N0KOS2CTJ3`)**
+with no cellular modem; the legacy 32-bit notes are in [LEGACY-ARM32.md](LEGACY-ARM32.md).
+
+It comes as two bricks, in two repositories. This page says where each part is, for two kinds of
+readers.
+
+| Brick | Where | What it holds |
+|---|---|---|
+| **The boot** | [TouseefX/Bunnyloader-t815](https://github.com/TouseefX/Bunnyloader-t815), ported from [elkir0/bunnyloader](https://github.com/elkir0/bunnyloader) and [bunnyloader](https://github.com/meowybunny/bunnyloader) | what makes `T815N0KOS2CTJ3` start a 64-bit kernel: a loader placed in `PARAM` through CVE-2026-21155 (`t815/loader/`); the `SM-T815` arm64 kernel patches (`t815/kernel/`); bootloader findings (`t815/docs/FINDINGS.md`) |
+| **The system** | this repository (`USER/omarchy-tab-s2-t815`): [arm64/](../arm64/README.md), the installer in [boot/](../boot/README.md), `kernel/` | Omarchy 4.5 for 64 bits on `gts210ltexx` (Wi-Fi-only, no cellular modem): image build, packages, hardware DTS, installer (`T8L1` / `T815N0KOS2CTJ3` `PARAM`), and off-device test suites |
+
+## 1. For whoever wants arm64 and nothing else
+
+[the install guide](INSTALL-ARM64.md).
+
+| Step | What you do |
+|---|---|
+| 1 | Build or obtain the image (`arm64/rootfs/build.sh`) and installer (`arm64/release/make-release.sh`); check checksums |
+| 2 | Copy the image and its `.sha256` into a folder `linux` on a microSD card (or internal storage) |
+| 3 | Flash the installer to `BOOT` and `RECOVERY` in download mode, with Odin or Heimdall. On boot the installer verifies `T815N0KOS2CTJ3` `PARAM`, builds `kboot-t815-splash` on-device, writes `CACHE` slots (`T8L1`), and installs the root image |
+
+Why there has to be an installer, and why the loader cannot be shipped as a file: it lives in
+`PARAM`, and a `PARAM` image is Samsung's firmware holding the data of one tablet. The forged boot
+logo must be built from each tablet's **own** `PARAM`. So the installer reads the tablet's `PARAM`,
+builds the loader there, checks it against the one sha256 it was made for (`boot/golden/`), and writes it.
+What it does, step by step: [INSTALL-ARM64.md](INSTALL-ARM64.md), section 7.
+
+## 2. For power users: the long route
+
+The whole route, in order, with a way back at every step, is in the boot fork:
+[Passing a Galaxy Tab S2 to arm64 Omarchy: the two routes](https://github.com/TouseefX/Bunnyloader-t815/blob/main/t815/docs/GO-ARM64.md).
+In short:
+
+| # | Step |
+|---|---|
+| 1 | Install the 32-bit Omarchy 1.0.5: it is what the dumps of the tablet are read from, and what BOOT boots whenever the loader does not start the 64-bit kernel |
+| 2 | Read the two dumps of your own tablet: its bootloader and its stock PARAM. Keep the PARAM copy safe |
+| 3 | Build the loader's tools; calibrate the forged block against the bootloader's own JPEG decoder; build the loader; rehearse |
+| 4 | Build the 64-bit kernel (the fork) and the Omarchy image ([arm64/](../arm64/README.md)) |
+| 5 | CACHE: back it up, shrink it, write a kernel to a slot |
+| 6 | USERDATA: the 64-bit root and its modules |
+| 7 | The loader into PARAM: the tablet boots arm64 |
+| 8 | The rescue into BOOT, then RECOVERY |
+| 9 | Only then, if room is wanted: the 32-bit root may go |
+
+The same warnings as the 32-bit install, and one more: the 64-bit port writes **PARAM**,
+**CACHE**, **BOOT** and **RECOVERY**, where the 32-bit install writes BOOT and RECOVERY only.
+The Knox warranty bit is blown for good; back up EFS first. `SM-T815` uses bootloader
+`T815N0KOS2CTJ3` (hardware revision 6).
+
+The research behind it: [what was found about S-Boot and arm64 Linux](https://github.com/TouseefX/Bunnyloader-t815/blob/main/t815/docs/FINDINGS.md),
+[the boot screen](https://github.com/TouseefX/Bunnyloader-t815/blob/main/t815/docs/SPLASH.md) and
+[the rescue](https://github.com/TouseefX/Bunnyloader-t815/blob/main/t815/docs/RESCUE.md), in `Bunnyloader-t815`.
+
+## 3. What this repository holds for the 64-bit port
+
+- **The 64-bit Omarchy image**, [arm64/](../arm64/README.md): its build (`arm64/rootfs/build.sh`),
+  the packages patched for Wi-Fi-only `SM-T815`, the health check (`23` checks, no modem check)
+  and CPU ISA audit, their off-device test suites, and [everything about the image](../arm64/docs/ROOTFS.md).
+- **The loader's rescue (`t815.paramrescue`).** Built with `boot/build-initramfs.sh --paramrescue`
+  ([boot/README.md](../boot/README.md)).
+- **Tools**: `device/tssh`, `device/write-part.sh`.
+- **The kernel sources**: the 64-bit kernel is `kernel/patches/t815-*` plus the 18 arm64 patches in
+  [Bunnyloader-t815 `t815/kernel/`](https://github.com/TouseefX/Bunnyloader-t815/blob/main/t815/kernel/README.md).
+
+## 4. What the 64-bit system does, and verification status
+
+Upstream `2.4.0` ran on `SM-T715`; on **`SM-T815` (`gts210ltexx`)**, the loader (`27/27` Unicorn
+`kboot_cases.py`), `boot/golden/check-param.py`, `boot/tests` (`83` tests), `sm5703_charger_policy_test`,
+`cs5032` Unicorn lux verification, and the `arm64/tests/` off-device suites are verified. Physical
+first boot on `SM-T815` hardware (panel init, touch, cameras, MFC, CS5032 ALS, WM1814 audio, sleep,
+USB OTG, Waydroid, ASV fuses) awaits testing on the physical tablet. Cellular LTE modem support is
+permanently omitted (`SM-T815` has no modem hardware or firmware).
+
+Pending first physical hardware boot on `SM-T815`: A57 cores above 1.2 GHz, non-reference ASV
+silicon tables, GPS, Windows RNDIS verification, headset microphone, and 5870 mAh wall charging
+curves. Roadmaps: [arm64/docs/ROADMAP.md](../arm64/docs/ROADMAP.md) and
+[`t815/docs/ROADMAP.md`](https://github.com/TouseefX/Bunnyloader-t815/blob/main/t815/docs/ROADMAP.md).

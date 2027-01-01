@@ -1,0 +1,20 @@
+#!/bin/sh
+# t815-return: the end of a bring-up boot (Galaxy Tab S2 9.7 Wi-Fi, SM-T815,
+# arm64), run by t815-return.service when t815-return.timer fires
+# (t815.return=MIN on the kernel command line). Reboots, unless /run/t815-stay
+# exists at that moment: then this boot stays, and nothing fires again. The
+# decision goes to the kernel log (the loader's RAM ring sees it, through
+# console=sec_log) and to the journal.
+set -u
+stay="${T815_STAY:-/run/t815-stay}"
+kmsg="${T815_KMSG:-/dev/kmsg}"
+say() { # LEVEL MESSAGE
+    printf '<%s>t815-return: %s\n' "$1" "$2" > "$kmsg" 2>/dev/null
+    printf 't815-return: %s\n' "$2"
+}
+if [ -e "$stay" ]; then
+    say 5 "$stay exists: this boot stays (no return to the arm32 system)"
+    exit 0
+fi
+say 4 "the time of t815.return is up and there is no $stay: rebooting"
+exec ${T815_REBOOT:-systemctl reboot}

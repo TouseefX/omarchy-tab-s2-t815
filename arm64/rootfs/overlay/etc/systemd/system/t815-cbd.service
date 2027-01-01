@@ -1,0 +1,25 @@
+# Samsung CP Boot Daemon (cbd) — loads Shannon LTE modem firmware.
+#
+# On the SM-T815N0, the proprietary modem boot daemon is cbd (CP Boot Daemon),
+# which loads the CP firmware from the RADIO partition into the Shannon SS333
+# modem over the SPI4 boot link, then brings up the MIPI-LLI transport.
+# Once the modem is booted, rild (Radio Interface Layer Daemon) communicates
+# with it through libsec-ril.so.
+#
+# This service wraps cbd.  The cbd binary and its config files are extracted
+# from the stock T815N0KOS2CTJ3 SYSTEM partition (not shipped here).
+#
+# The modem stays inert until sec_modem_v1's allow_hw=1 parameter is set.
+[Unit]
+Description=Samsung CP Boot Daemon (cbd) for the Shannon LTE modem (SM-T815N0)
+After=t815-vendor-firmware.service
+Before=rild.service
+
+[Service]
+Type=forking
+ExecStart=/system/bin/cbd
+PIDFile=/var/run/cbd.pid
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

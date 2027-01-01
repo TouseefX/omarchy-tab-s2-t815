@@ -1,0 +1,12 @@
+# SM-T815: the Auto brightness quick-settings tile's switch, run as the
+# session user. t815-autobrightness@on.service runs `t815-autobrightness on`
+# as root (enable --now t815-autobrightness.service), @off the off verb;
+# the active local user may start exactly those two units
+# (etc/polkit-1/rules.d/51-t815-autobrightness.rules). Not meant to be
+# started by hand: t815-autobrightness on|off does the same as root.
+[Unit]
+Description=Switch the auto brightness %i (SM-T815)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/t815-autobrightness %i
