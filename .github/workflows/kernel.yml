@@ -126,6 +126,7 @@ jobs:
 
       - name: Build
         run: |
+          set -o pipefail
           cd src/linux-6.12
           export CC="ccache aarch64-linux-gnu-gcc"
           export CROSS_COMPILE="aarch64-linux-gnu-"
