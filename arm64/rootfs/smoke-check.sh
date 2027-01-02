@@ -73,8 +73,30 @@ echo "== systemd units =="
 # Every unit of ours: it parses and what it needs exists.
 unit_dir=/etc/systemd/system
 units="$(ls "$unit_dir"/t815-*.service "$unit_dir"/usb-rndis.service 2>/dev/null)"
-if [ -n "$units" ] && out="$(run systemd-analyze verify $units 2>&1)"; then
-    pass "systemd-analyze verify: $(printf '%s\n' "$units" | xargs -n1 basename | tr '\n' ' ')"
+# Units with ConditionPathExists= pointing to a file not in the image
+# (e.g. modem daemons whose proprietary binaries are installed later)
+# are skipped: systemd-analyze verify checks ExecStart paths unconditionally,
+# so they fail even though the Condition would prevent the unit from starting.
+verify_units=""
+skip_units=""
+for u in $units; do
+    skip=0
+    while IFS= read -r cond; do
+        path="${cond#ConditionPathExists=}"
+        path="${path#!}"   # allow negated conditions
+        [ -n "$path" ] && [ ! -e "$path" ] && skip=1
+    done < <(grep -o 'ConditionPathExists=[^ ]*' "$u" 2>/dev/null)
+    if [ "$skip" = 1 ]; then
+        skip_units="$skip_units $u"
+    else
+        verify_units="$verify_units $u"
+    fi
+done
+if [ -n "$skip_units" ]; then
+    info "skipping verify (ConditionPathExists unmet): $(printf '%s\n' $skip_units | xargs -n1 basename | tr '\n' ' ')"
+fi
+if [ -n "$verify_units" ] && out="$(run systemd-analyze verify $verify_units 2>&1)"; then
+    pass "systemd-analyze verify: $(printf '%s\n' $verify_units | xargs -n1 basename | tr '\n' ' ')"
 else
     fail "systemd-analyze verify: $(printf '%s\n' "${out:-no unit}" | grep -v '^$' | head -n3 | tr '\n' ' ' | cut -c1-300)"
 fi

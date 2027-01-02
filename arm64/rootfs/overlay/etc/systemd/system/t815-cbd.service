@@ -14,11 +14,12 @@
 Description=Samsung CP Boot Daemon (cbd) for the Shannon LTE modem (SM-T815N0)
 After=t815-vendor-firmware.service
 Before=rild.service
+ConditionPathExists=/system/bin/cbd
 
 [Service]
 Type=forking
 ExecStart=/system/bin/cbd
-PIDFile=/var/run/cbd.pid
+PIDFile=/run/cbd.pid
 RemainAfterExit=yes
 
 [Install]

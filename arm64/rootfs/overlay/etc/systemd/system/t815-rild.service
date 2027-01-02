@@ -10,6 +10,7 @@
 Description=Radio Interface Layer Daemon (rild) for the Shannon LTE modem (SM-T815N0)
 After=t815-cbd.service
 Requires=t815-cbd.service
+ConditionPathExists=/system/bin/rild
 
 [Service]
 Type=simple
