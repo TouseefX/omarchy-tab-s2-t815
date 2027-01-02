@@ -83,6 +83,18 @@ _archive="$pkgname-$pkgver"
 source=("$_archive.tar.gz::$url/archive/v$pkgver.tar.gz")
 sha256sums=('fb54ea8df1009e1b30b8b772b6b01216ca52189c625f448cc4db4ddb1dae7fcd')
 
+prepare() {
+	cd "$srcdir"
+	# The git host's archive includes a commit hash in the top-level
+	# directory name (e.g. quickshell-4f508be500de/), which changed when
+	# the archive was re-generated. Normalise it so build() and package()
+	# can cd into "$pkgname" as the original Arch PKGBUILD expects.
+	local realdir=(quickshell-*/)
+	if [ -d "${realdir[0]}" ] && [ ! -d "$pkgname" ]; then
+		mv "${realdir[0]}" "$pkgname"
+	fi
+}
+
 build() {
 	cd "$pkgname"
 	local cmake_options=(
