@@ -7,11 +7,11 @@
 # Archive contents (newc cpio, root:root, mtime 0, sorted, gzip -n -9):
 #   /init                  boot/initramfs/init
 #   /bin/busybox           static ARMv7 hard-float busybox from Debian's
-#                          busybox-static armhf package (version + SHA-256
+#                          busybox-static arm64 package (version + SHA-256
 #                          pinned below)
 #   applet symlinks        every applet of "busybox --list-full" except
 #                          init/linuxrc, pointing at /bin/busybox
-#   /sbin/e2fsck           static e2fsck from Debian's e2fsck-static armhf
+#   /sbin/e2fsck           static e2fsck from Debian's e2fsck-static arm64
 #                          package (version + SHA-256 pinned below): /init
 #                          checks USERDATA before a read-write mount
 #                          (persistent root)
@@ -83,18 +83,18 @@ GOLDEN=""
 BASE_IMAGE="debian@sha256:8c4733a92aacd0bcff3779eadc35a4a5147f36cb20a5fcb56504cbc740212259"
 TOOLS_IMAGE="t815-initramfs-tools:1"
 BB_VERSION="1:1.37.0-6+b9"
-BB_DEB="busybox-static_1.37.0-6+b9_armhf.deb"
-BB_SHA256="8b35210e08d559ecc0ddb660dd96f6f9694f69eb27f1dc608f5eeda56d94509e"
+BB_DEB="busybox-static_1.37.0-6+b9_arm64.deb"
+BB_SHA256="c833be48abfa16bc19c4966ec93e289ff1ce5d2f1476cad3a57bd105378cd15c"
 BB_URLS=(
-  "http://deb.debian.org/debian/pool/main/b/busybox/busybox-static_1.37.0-6%2Bb9_armhf.deb"
-  "http://snapshot.debian.org/archive/debian/20261020T000000Z/pool/main/b/busybox/busybox-static_1.37.0-6%2Bb9_armhf.deb"
+  "http://deb.debian.org/debian/pool/main/b/busybox/busybox-static_1.37.0-6%2Bb9_arm64.deb"
+  "http://snapshot.debian.org/archive/debian/20261020T000000Z/pool/main/b/busybox/busybox-static_1.37.0-6%2Bb9_arm64.deb"
 )
 FSCK_VERSION="1.47.2-3+b12"
-FSCK_DEB="e2fsck-static_1.47.2-3+b12_armhf.deb"
-FSCK_SHA256="2a84974a774a65122c83bfb66e31e1a24cc19d9d9b689e0092381d9575162324"
+FSCK_DEB="e2fsck-static_1.47.2-3+b12_arm64.deb"
+FSCK_SHA256="a3c7aaac77ecd6f8521bdff1c4b9ac27cde3179801c38adf3c7ae317d09a6ef8"
 FSCK_URLS=(
-  "http://deb.debian.org/debian/pool/main/e/e2fsprogs/e2fsck-static_1.47.2-3%2Bb12_armhf.deb"
-  "http://snapshot.debian.org/archive/debian/20261020T000000Z/pool/main/e/e2fsprogs/e2fsck-static_1.47.2-3%2Bb12_armhf.deb"
+  "http://deb.debian.org/debian/pool/main/e/e2fsprogs/e2fsck-static_1.47.2-3%2Bb12_arm64.deb"
+  "http://snapshot.debian.org/archive/debian/20261020T000000Z/pool/main/e/e2fsprogs/e2fsck-static_1.47.2-3%2Bb12_arm64.deb"
 )
 
 usage() { sed -n '2,60p' "$0"; }
@@ -284,9 +284,20 @@ MODREL=""
 MODSHA=""
 if [[ -n "$MODULES_TAR" ]]; then
   [[ -f "$MODULES_TAR" ]] || die "--modules: $MODULES_TAR not found"
+  MANIFEST=$(tar -tJf "$MODULES_TAR")
   for spec in 10:drivers/gpu/drm/scheduler/gpu-sched.ko 20:drivers/gpu/drm/panfrost/panfrost.ko; do
     n=${spec%%:*}; rel=${spec#*:}
-    path=$(tar -tJf "$MODULES_TAR" | grep -m1 "/kernel/$rel\$") || die "--modules: $rel not in $MODULES_TAR"
+    path=$(printf '%s\n' "$MANIFEST" | grep -m1 "/kernel/$rel$")
+    if [[ -z "$path" ]]; then
+      # gpu-sched may be built-in (=y): DRM_PANFROST=m selects DRM_SCHED,
+      # but Kconfig can resolve it to =y. A built-in has no .ko.
+      # Skip it -- panfrost.ko must be present (=m).
+      if [[ "$rel" == *gpu-sched.ko ]]; then
+        echo "warning: $rel not in $MODULES_TAR (likely =y built-in) -- skipping"
+        continue
+      fi
+      die "--modules: $rel not in $MODULES_TAR"
+    fi
     tar -xJf "$MODULES_TAR" -O "$path" >"$MODDIR/$n-$(basename "$rel")"
   done
   # The whole tree, for the root filesystem (exactly one release).
@@ -298,7 +309,7 @@ if [[ -n "$MODULES_TAR" ]]; then
 fi
 # The modules' tarball hash names the tree: /init refreshes a persistent
 # root's copy when it changes (same release string, other build).
-BUILD_ID="init sha256:${INIT_SHA:0:12}, busybox-static $BB_VERSION armhf, e2fsck-static $FSCK_VERSION armhf${KNOBS:+, knobs: $KNOBS}${MODULES_TAR:+, modules: gpu-sched panfrost + lib/modules/$MODREL (sha256:${MODSHA:0:12})}${PRSHA:+, paramrescue: the first ${PARAMRESCUE_EXTENT} bytes of PARAM, sha256:${PRSHA:0:12}}$ALSO_NOTE$GOLDEN_NOTE"
+BUILD_ID="init sha256:${INIT_SHA:0:12}, busybox-static $BB_VERSION arm64, e2fsck-static $FSCK_VERSION arm64${KNOBS:+, knobs: $KNOBS}${MODULES_TAR:+, modules: gpu-sched panfrost + lib/modules/$MODREL (sha256:${MODSHA:0:12})}${PRSHA:+, paramrescue: the first ${PARAMRESCUE_EXTENT} bytes of PARAM, sha256:${PRSHA:0:12}}$ALSO_NOTE$GOLDEN_NOTE"
 
 # shellcheck disable=SC2016  # expanded by the container's bash
 docker run --rm --security-opt label=disable \
@@ -317,21 +328,16 @@ for b in "$bb" "$fsck"; do
   echo ">>> file:    ${b##*/}: $desc"
   echo ">>> readelf: ${b##*/}: Flags: $flags"
   case $desc in
-    "ELF 32-bit LSB executable, ARM, EABI5"*"statically linked"*) ;;
-    *) echo "error: ${b##*/} is not a static ARM EABI5 executable" >&2; exit 1 ;;
-  esac
-  case $flags in
-    *"Version5 EABI"*"hard-float ABI"*) ;;
-    *) echo "error: ${b##*/} is not EABI5 hard-float" >&2; exit 1 ;;
+    "ELF 64-bit LSB executable, ARM aarch64"*"statically linked"*) ;;
+    *) echo "error: ${b##*/} is not a static ARM aarch64 executable" >&2; exit 1 ;;
   esac
   if readelf -l "$b" | grep -q "Requesting program interpreter"; then
     echo "error: ${b##*/} has a program interpreter (dynamic)" >&2; exit 1
   fi
 done
-"$fsck" -V >/dev/null 2>&1 || { echo "error: cannot run the armhf e2fsck" >&2; exit 1; }
-# Runs through the Docker VM qemu-arm binfmt handler.
+"$fsck" -V >/dev/null 2>&1 || { echo "error: cannot run the arm64 e2fsck" >&2; exit 1; }
 if ! "$bb" --list-full >applets 2>/dev/null || [ ! -s applets ]; then
-  echo "error: cannot run the armhf busybox (qemu-arm binfmt missing?)" >&2; exit 1
+  echo "error: cannot run the arm64 busybox" >&2; exit 1
 fi
 "$bb" sh -n /in/init || { echo "error: /init has a syntax error" >&2; exit 1; }
 printf "%s\n" "$BUILD_ID" >build-id
