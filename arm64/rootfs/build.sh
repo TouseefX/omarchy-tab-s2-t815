@@ -296,8 +296,16 @@ export_target() { # IMAGE-TAG STAGE IMG MAX_MIB SMOKE-FILE
 
 # ---------------------------------------------------------------------------
 # The package audit: what the owner's lists have for aarch64.
+# Non-fatal: the audit needs the local repository, which fetch-omarchy
+# builds only for --target omarchy (or when a manifest already exists).
+# For --target base on a fresh build the repo is not there yet, and the
+# audit would die — skip it with a warning instead.
 if [ ! -s "$OUT_DIR/package-audit.tsv" ] || [ "${T815_AUDIT:-0}" = 1 ]; then
-    bash "$ROOTFS_DIR/tools/audit-packages" | sed 's/^/[audit] /'
+    if [ -f "$REPO_DIR/t815-omarchy.db" ]; then
+        bash "$ROOTFS_DIR/tools/audit-packages" | sed 's/^/[audit] /'
+    else
+        warn "package audit skipped (no local repository yet — run --target omarchy first)"
+    fi
 fi
 
 log "the images (build, smoke check, export, checksum)"

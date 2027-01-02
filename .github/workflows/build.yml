@@ -307,16 +307,26 @@ jobs:
         run: |
           set -o pipefail
           cd boot
+          # --golden requires a real loader.sha256 (the forged PARAM image
+          # from bunnyloader-t815's build_kboot.py --prod). Until that is
+          # built, skip --golden and build a basic boot image without the
+          # installer. Once loader.sha256 holds a real sha256, the installer
+          # is included automatically.
+          GOLDEN_ARGS="--golden golden"
+          if ! head -c 64 golden/loader.sha256 | grep -qE '^[0-9a-f]{64}'; then
+            echo "::warning::golden/loader.sha256 is not a valid sha256 (still TODO) — building without installer"
+            GOLDEN_ARGS=""
+          fi
           bash build-initramfs.sh \
             --out "$GITHUB_WORKSPACE/out/initramfs" \
-            --golden golden \
+            $GOLDEN_ARGS \
             --modules "$GITHUB_WORKSPACE/kernel-out/modules.tar.xz" \
             --knobs "t815.quiet=1" \
             2>&1 | tail -40 || {
             echo "::warning::Initramfs build with modules failed, retrying without..."
             bash build-initramfs.sh \
               --out "$GITHUB_WORKSPACE/out/initramfs" \
-              --golden golden \
+              $GOLDEN_ARGS \
               --knobs "t815.quiet=1" \
               2>&1 | tail -40
           }
