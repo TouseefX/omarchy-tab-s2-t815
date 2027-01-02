@@ -73,7 +73,14 @@ fi
 # CONFIG_CMDLINE (appended after sboot's ~850-byte line), and anything
 # added here eats into the 1024-byte COMMAND_LINE_SIZE before them.
 
-for f in "$BUILD/zImage" "$BUILD/$DTB_NAME"; do
+# arm64 kernels produce "Image", arm32 produce "zImage": try both.
+KERNEL=""
+for k in "$BUILD/Image" "$BUILD/zImage"; do
+  if [ -f "$k" ]; then KERNEL="$k"; break; fi
+done
+[ -n "$KERNEL" ] || { echo "error: missing $BUILD/Image (or zImage)" >&2; exit 1; }
+KERNEL_NAME=$(basename "$KERNEL")
+for f in "$KERNEL" "$BUILD/$DTB_NAME"; do
   [ -f "$f" ] || { echo "error: missing $f" >&2; exit 1; }
 done
 mkdir -p "$OUT"
@@ -113,14 +120,14 @@ gzip -n -9 -c "$WORK/ramdisk.cpio" > "$WORK/ramdisk.gz"
 fi
 
 python3 -I "$TOOL" pack \
-  --kernel "$BUILD/zImage" --ramdisk "$WORK/ramdisk.gz" --dt "$WORK/dt.img" \
+  --kernel "$KERNEL" --ramdisk "$WORK/ramdisk.gz" --dt "$WORK/dt.img" \
   --board "$BOARD" --cmdline "$CMDLINE" \
   --base 0x10000000 --kernel-offset 0x00008000 --ramdisk-offset 0x01000000 \
   --second-offset 0x00f00000 --tags-offset 0x00000100 --pagesize 2048 \
   --seandroid --max-size "$MAX_SIZE" -o "$OUT/$IMG"
 
 python3 -I "$TOOL" info "$OUT/$IMG" | grep -E "name|cmdline|_size|_addr"
-SUMS=("${OUT#"$ROOT"/}/$IMG" "${BUILD#"$ROOT"/}/zImage" "${BUILD#"$ROOT"/}/$DTB_NAME")
+SUMS=("${OUT#"$ROOT"/}/$IMG" "${BUILD#"$ROOT"/}/$KERNEL_NAME" "${BUILD#"$ROOT"/}/$DTB_NAME")
 [ -z "$INITRAMFS" ] || SUMS+=("${INITRAMFS#"$ROOT"/}")
 ( cd "$ROOT" && (command -v sha256sum >/dev/null 2>&1 && sha256sum "${SUMS[@]}" || shasum -a 256 "${SUMS[@]}") ) > "$OUT/SHA256SUMS"
 cat "$OUT/SHA256SUMS"

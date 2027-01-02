@@ -287,7 +287,7 @@ if [[ -n "$MODULES_TAR" ]]; then
   MANIFEST=$(tar -tJf "$MODULES_TAR")
   for spec in 10:drivers/gpu/drm/scheduler/gpu-sched.ko 20:drivers/gpu/drm/panfrost/panfrost.ko; do
     n=${spec%%:*}; rel=${spec#*:}
-    path=$(printf '%s\n' "$MANIFEST" | grep -m1 "/kernel/$rel$")
+    path=$(grep -m1 "/kernel/$rel$" <<< "$MANIFEST")
     if [[ -z "$path" ]]; then
       # gpu-sched may be built-in (=y): DRM_PANFROST=m selects DRM_SCHED,
       # but Kconfig can resolve it to =y. A built-in has no .ko.
