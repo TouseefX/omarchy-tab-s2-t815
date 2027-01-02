@@ -45,8 +45,16 @@ repo="$(pacman -Sdd --print --print-format '%r' "$FW_PKG")"
 pacman -Swdd --noconfirm "$FW_PKG"
 [ -f "$CACHE/$file" ] || die "pacman did not download $file"
 install -d -m 0755 "$BRCM"
-bsdtar -xOf "$CACHE/$file" "usr/lib/firmware/brcm/$FW_NAME" > "$BRCM/$FW_NAME.t815" \
-    || die "no usr/lib/firmware/brcm/$FW_NAME in $file"
+# The firmware file may be compressed (.zst) inside the package — try
+# the plain name first, then the .zst variant (decompress transparently).
+FW_PATH="usr/lib/firmware/brcm/$FW_NAME"
+if bsdtar -xOf "$CACHE/$file" "$FW_PATH" > "$BRCM/$FW_NAME.t815" 2>/dev/null; then
+    :
+elif bsdtar -xOf "$CACHE/$file" "$FW_PATH.zst" > "$BRCM/$FW_NAME.t815.zst" 2>/dev/null; then
+    zstd -d -f "$BRCM/$FW_NAME.t815.zst" -o "$BRCM/$FW_NAME.t815" && rm -f "$BRCM/$FW_NAME.t815.zst"
+else
+    die "no $FW_PATH (or $FW_PATH.zst) in $file"
+fi
 sha="$(sha256sum "$BRCM/$FW_NAME.t815" | cut -d' ' -f1)"
 if [ "$sha" != "$FW_SHA256" ]; then
     rm -f "$BRCM/$FW_NAME.t815"
@@ -58,9 +66,19 @@ printf 'firmware: brcm/%s\tok\tfrom %s/%s %s (signed; the package is not install
     "$FW_NAME" "$repo" "$FW_PKG" "$ver" "$sha" > "$B/wifi.tsv"
 
 # --- its licence, from the same package ---------------------------------------------
-LIC="usr/share/licenses/$FW_PKG/LICENCE.broadcom_bcm43xx"
-install -d -m 0755 "/${LIC%/*}"
-bsdtar -xOf "$CACHE/$file" "$LIC" > "/$LIC" || die "no $LIC in $file"
+# linux-firmware-broadcom renamed the licence in 20261224-3:
+#   LICENCE.broadcom_bcm43xx (underscore) -> LICENCE.broadcom-bcm43xx (hyphen)
+# Try the new name first, fall back to the old.
+LIC_NEW="usr/share/licenses/$FW_PKG/LICENCE.broadcom-bcm43xx"
+LIC_OLD="usr/share/licenses/$FW_PKG/LICENCE.broadcom_bcm43xx"
+install -d -m 0755 "/${LIC_NEW%/*}"
+if bsdtar -xOf "$CACHE/$file" "$LIC_NEW" > "/$LIC_NEW" 2>/dev/null; then
+    LIC="$LIC_NEW"
+elif bsdtar -xOf "$CACHE/$file" "$LIC_OLD" > "/$LIC_OLD" 2>/dev/null; then
+    LIC="$LIC_OLD"
+else
+    die "no $LIC_NEW or $LIC_OLD in $file"
+fi
 [ -s "/$LIC" ] || die "$LIC is empty in $file"
 chmod 0644 "/$LIC"
 printf 'licence: /%s\tok\tfrom %s %s\n' "$LIC" "$FW_PKG" "$ver" >> "$B/wifi.tsv"

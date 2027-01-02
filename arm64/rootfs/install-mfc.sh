@@ -40,8 +40,17 @@ repo="$(pacman -Sdd --print --print-format '%r' "$FW_PKG")"
 pacman -Swdd --noconfirm "$FW_PKG"
 [ -f "$CACHE/$file" ] || die "pacman did not download $file"
 install -d -m 0755 "$FW_DIR"
-bsdtar -xOf "$CACHE/$file" "usr/lib/firmware/$FW_NAME" > "$FW_DIR/$FW_NAME.t815" \
-    || { rm -f "$FW_DIR/$FW_NAME.t815"; die "no usr/lib/firmware/$FW_NAME in $file"; }
+# The firmware file may be compressed (.zst) inside the package — try
+# the plain name first, then the .zst variant (decompress transparently).
+FW_PATH="usr/lib/firmware/$FW_NAME"
+if bsdtar -xOf "$CACHE/$file" "$FW_PATH" > "$FW_DIR/$FW_NAME.t815" 2>/dev/null; then
+    :
+elif bsdtar -xOf "$CACHE/$file" "$FW_PATH.zst" > "$FW_DIR/$FW_NAME.t815.zst" 2>/dev/null; then
+    zstd -d -f "$FW_DIR/$FW_NAME.t815.zst" -o "$FW_DIR/$FW_NAME.t815" && rm -f "$FW_DIR/$FW_NAME.t815.zst"
+else
+    rm -f "$FW_DIR/$FW_NAME.t815"
+    die "no $FW_PATH (or $FW_PATH.zst) in $file"
+fi
 sha="$(sha256sum "$FW_DIR/$FW_NAME.t815" | cut -d' ' -f1)"
 if [ "$sha" != "$FW_SHA256" ]; then
     rm -f "$FW_DIR/$FW_NAME.t815"
