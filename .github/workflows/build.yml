@@ -247,20 +247,13 @@ jobs:
         run: |
           set -o pipefail
           cd arm64/rootfs
-          bash build.sh --target base 2>&1 | tail -80 || {
-            echo "::warning::Base rootfs build failed"
-            docker logs $(docker ps -aq | head -1) 2>/dev/null || true
-            exit 1
-          }
+          bash build.sh --target base 2>&1 | tail -200
 
       - name: Build Omarchy rootfs
         run: |
           set -o pipefail
           cd arm64/rootfs
-          bash build.sh --target omarchy 2>&1 | tail -80 || {
-            echo "::warning::Omarchy rootfs build failed"
-            exit 1
-          }
+          bash build.sh --target omarchy 2>&1 | tail -200
 
       - name: List output
         run: |

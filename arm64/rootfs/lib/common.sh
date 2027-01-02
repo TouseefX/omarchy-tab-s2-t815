@@ -130,10 +130,25 @@ ensure_alarm_image() {
 ensure_dev_image() {
     docker image inspect "$DEV_IMAGE" >/dev/null 2>&1 && return 0
     ensure_alarm_image
-    log "building $DEV_IMAGE (full upgrade + base-devel)"
-    docker build --platform "$PLATFORM" --build-arg "BASE=$ALARM_IMAGE" \
-        -f "$COMMON_DIR/dev.Dockerfile" -t "$DEV_IMAGE" "$COMMON_DIR" >&2 \
-        || die "build of $DEV_IMAGE failed"
+    mkdir -p "$LOG_DIR"
+    local dev_log="$LOG_DIR/build-dev.log"
+    local tries=0
+    while :; do
+        log "building $DEV_IMAGE (full upgrade + base-devel)${tries:+ — retry $tries}"
+        if docker build --platform "$PLATFORM" --build-arg "BASE=$ALARM_IMAGE" \
+            -f "$COMMON_DIR/dev.Dockerfile" -t "$DEV_IMAGE" "$COMMON_DIR" 2>&1 | tee "$dev_log" >&2; then
+            return 0
+        fi
+        tries=$((tries + 1))
+        if [ "$tries" -le 8 ] && grep -qE 'failed to retrieve file|error retrieving|returned error: 40[34]|Unexpected EOF|Operation too slow|Failed to connect|could not download|download size mismatch|connection timed out|Temporary failure|resolve host|The downloaded file|invalid or corrupt' "$dev_log"; then
+            log "dev image: a package mirror did not serve a file: retry $tries in $((tries * 30)) s"
+            sleep "$((tries * 30))"
+            continue
+        fi
+        echo "=== Last 60 lines of build-dev.log ===" >&2
+        tail -60 "$dev_log" >&2 || true
+        die "build of $DEV_IMAGE failed"
+    done
 }
 
 # ensure_helper_image: Debian trixie + e2fsprogs, native arm64 (mkimage.sh runs there).

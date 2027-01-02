@@ -209,11 +209,15 @@ build_target() { # TARGET-NAME IMAGE-TAG STAGE IMG MAX_MIB
         # ALARM's mirror can be out of sync (a package its database lists is
         # not there yet, "404"): a few minutes later it is. Cached layers make
         # the retry cheap. Any other failure stops the build.
-        if [ "$tries" -le 5 ] && grep -qE 'failed to retrieve file|error retrieving|returned error: 40[34]|Unexpected EOF|Operation too slow|Failed to connect' "$LOG_DIR/build-$stage.log"; then
+        if [ "$tries" -le 8 ] && grep -qE 'failed to retrieve file|error retrieving|returned error: 40[34]|Unexpected EOF|Operation too slow|Failed to connect|could not download|download size mismatch|connection timed out|Temporary failure|resolve host|The downloaded file|invalid or corrupt' "$LOG_DIR/build-$stage.log"; then
             log "[$stage] a package mirror did not serve a file: retry $tries in $((tries * 30)) s"
             sleep "$((tries * 30))"
             continue
         fi
+        # Dump the last 60 lines so the actual error is visible in CI
+        echo "=== Last 60 lines of build-$stage.log ===" >&2
+        tail -60 "$LOG_DIR/build-$stage.log" >&2 || true
+        echo "=== End of log ===" >&2
         die "docker build of $target failed (see $LOG_DIR/build-$stage.log)"
     done
 }
